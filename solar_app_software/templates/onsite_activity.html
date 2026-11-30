@@ -96,6 +96,14 @@
     <input id="onsiteActivityDateTo" type="date"
            style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;background:var(--bg);color:var(--text)">
   </div>
+    <div style="display:flex;align-items:center;gap:6px">
+    <label style="font-size:11px;color:var(--muted)">Work completed from</label>
+    <input id="onsiteCompFrom" type="date"
+           style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;background:var(--bg);color:var(--text)">
+    <label style="font-size:11px;color:var(--muted)">to</label>
+    <input id="onsiteCompTo" type="date"
+           style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;background:var(--bg);color:var(--text)">
+  </div>
 
   <button id="onsiteActivitySearchClear" onclick="onsiteActivityClear()"
           style="display:none;font-size:11px;color:var(--hint);cursor:pointer;
@@ -245,7 +253,7 @@
     {% if ns.done %}
       {% for p in ns.done %}
       {% set op = p.onsite_progress %}
-      <div class="proj-card" data-created="{{ op.installation_end_date.strftime('%Y-%m-%d') if op and op.installation_end_date else '' }}">
+      <div class="proj-card" data-done="1" data-created="{{ op.installation_end_date.strftime('%Y-%m-%d') if op and op.installation_end_date else '' }}">
         <div style="display:flex;justify-content:space-between;align-items:flex-start">
           <div class="proj-card-code">{{ p.project_code }}{% if p.coordinator %} · {{ p.coordinator.full_name }}{% endif %}</div>
           <span class="tag-pill pill-done">Complete</span>
@@ -269,29 +277,36 @@
   const input    = document.getElementById('onsiteActivitySearch');
   const dateFrom = document.getElementById('onsiteActivityDateFrom');
   const dateTo   = document.getElementById('onsiteActivityDateTo');
+  const compFrom = document.getElementById('onsiteCompFrom');
+  const compTo   = document.getElementById('onsiteCompTo');
   const clearBtn = document.getElementById('onsiteActivitySearchClear');
 
-  function matchesDate(card) {
-    const hasDateFilter = dateFrom.value || dateTo.value;
-    if (!hasDateFilter) return true;
+  function inRange(created, from, to) {
+    if (!created) return false;               // no date recorded
+    if (from && created < from) return false;
+    if (to && created > to) return false;
+    return true;
+  }
 
+  function matchesDate(card) {
     const created = card.getAttribute('data-created');
-    if (!created) return false; // no stage date recorded — exclude when a date filter is active
-    if (dateFrom.value && created < dateFrom.value) return false;
-    if (dateTo.value && created > dateTo.value) return false;
+    const isDone  = card.hasAttribute('data-done');
+    // Completed cards: the "work completed" filter takes over when it is set
+    if (isDone && (compFrom.value || compTo.value))
+      return inRange(created, compFrom.value, compTo.value);
+    if (dateFrom.value || dateTo.value)
+      return inRange(created, dateFrom.value, dateTo.value);
     return true;
   }
 
   function filter() {
     const q = input.value.toLowerCase().trim();
-    const hasDateFilter = dateFrom.value || dateTo.value;
+    const hasDateFilter = dateFrom.value || dateTo.value || compFrom.value || compTo.value;
     clearBtn.style.display = (q || hasDateFilter) ? 'inline-block' : 'none';
 
     document.querySelectorAll('.proj-card').forEach(card => {
-      const text = card.textContent.toLowerCase();
-      const textOk = !q || text.includes(q);
-      const dateOk = matchesDate(card);
-      card.style.display = (textOk && dateOk) ? 'block' : 'none';
+      const textOk = !q || card.textContent.toLowerCase().includes(q);
+      card.style.display = (textOk && matchesDate(card)) ? 'block' : 'none';
     });
 
     document.querySelectorAll('.stage-header').forEach(header => {
@@ -315,25 +330,30 @@
     });
   }
 
-  input.addEventListener('input', filter);
-  dateFrom.addEventListener('change', filter);
-  dateTo.addEventListener('change', filter);
   const dlLinks = [...document.querySelectorAll('[data-dl]')];
   dlLinks.forEach(a => a.dataset.base = a.getAttribute('href'));
   function syncDownloadLinks() {
     dlLinks.forEach(a => {
       const u = new URL(a.dataset.base, window.location.origin);
-      if (dateFrom.value) u.searchParams.set('date_from', dateFrom.value);
-      if (dateTo.value)   u.searchParams.set('date_to', dateTo.value);
+      const isCompletedLink = u.searchParams.get('bucket') === 'completed';
+      if (isCompletedLink && (compFrom.value || compTo.value)) {
+        if (compFrom.value) u.searchParams.set('comp_from', compFrom.value);
+        if (compTo.value)   u.searchParams.set('comp_to', compTo.value);
+      } else {
+        if (dateFrom.value) u.searchParams.set('date_from', dateFrom.value);
+        if (dateTo.value)   u.searchParams.set('date_to', dateTo.value);
+      }
       a.setAttribute('href', u.pathname + u.search);
     });
   }
-  dateFrom.addEventListener('change', syncDownloadLinks);
-  dateTo.addEventListener('change', syncDownloadLinks);
+
+  [input].forEach(el => el.addEventListener('input', filter));
+  [dateFrom, dateTo, compFrom, compTo].forEach(el => {
+    el.addEventListener('change', () => { filter(); syncDownloadLinks(); });
+  });
+
   window.onsiteActivityClear = function () {
-    input.value = '';
-    dateFrom.value = '';
-    dateTo.value = '';
+    input.value = dateFrom.value = dateTo.value = compFrom.value = compTo.value = '';
     filter();
     syncDownloadLinks();
   };

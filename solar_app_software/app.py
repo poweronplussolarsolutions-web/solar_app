@@ -4036,6 +4036,9 @@ def onsite_download_excel():
     year   = request.args.get('year',  type=int)
     d_from = _parse_iso_date(request.args.get('date_from'))
     d_to   = _parse_iso_date(request.args.get('date_to'))
+    # NEW: "work completed on" range (installation marked completed)
+    comp_from = _parse_iso_date(request.args.get('comp_from'))
+    comp_to   = _parse_iso_date(request.args.get('comp_to'))
 
     if bucket and bucket not in ONSITE_BUCKETS:
         flash('Unknown bucket.', 'danger')
@@ -4080,12 +4083,24 @@ def onsite_download_excel():
         label = b_label
         fname = f'Onsite_{re.sub(r"[^A-Za-z0-9]+", "", b_label)}_{date.today().isoformat()}.xlsx'
 
+    # Stage-date filter (same date the board card uses)
     if d_from or d_to:
         def _in_range(p):
             d = _onsite_stage_date(p.onsite_progress, _onsite_bucket(p.onsite_progress))
             return bool(d) and (not d_from or d >= d_from) and (not d_to or d <= d_to)
         projects = [p for p in projects if _in_range(p)]
         label += f' · stage date {d_from or "…"} to {d_to or "…"}'
+
+    # NEW: Work-completed-date filter (Completed bucket only, by installation_end_date)
+    if comp_from or comp_to:
+        def _completed_in_range(p):
+            op = p.onsite_progress
+            if _onsite_bucket(op) != 'Completed':
+                return False
+            d = op.installation_end_date
+            return bool(d) and (not comp_from or d >= comp_from) and (not comp_to or d <= comp_to)
+        projects = [p for p in projects if _completed_in_range(p)]
+        label += f' · work completed {comp_from or "…"} to {comp_to or "…"}'
 
     if not projects:
         flash('No works match this selection.', 'warning')
