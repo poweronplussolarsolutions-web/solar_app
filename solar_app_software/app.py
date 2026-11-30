@@ -4003,7 +4003,7 @@ def _onsite_sheet(ws, subtitle, headers, rows, widths):
     ws.auto_filter.ref = f'A5:{last}{5 + max(len(rows), 1)}'
 
 def build_onsite_full_report(projects, output_dir='/tmp', label='All Works'):
-    """Single-sheet onsite export with collected and balance amounts,
+    """Single-sheet onsite export with total, collected and balance amounts,
     least collected first."""
     def _code_key(p):
         code = str(p.project_code)
@@ -4011,17 +4011,17 @@ def build_onsite_full_report(projects, output_dir='/tmp', label='All Works'):
 
     data = [(p,
              round(float(p.effective_collected), 2),
-             round(float(p.pending_amount), 2))
+             round(float(p.pending_amount), 2),
+             round(float(p.total_receivable), 2))      # contract + company-paid charges
             for p in projects]
-    # least collected first; ties → higher balance first, then MNRE no.
     data.sort(key=lambda x: (x[1], -x[2], _code_key(x[0])))
 
     headers = [
         'MNRE No.', 'Customer', 'Coordinator', 'Doc Staff', 'Type',
         'Inverter (kW)', 'Panel (kW)', 'Structure (kW)', 'Inverter Type',
-        'Project Created', 'Collected (₹)', 'Balance (₹)',
+        'Project Created', 'Total Amount (₹)', 'Collected (₹)', 'Balance (₹)',
     ]
-    widths = [11, 24, 20, 18, 8, 12, 11, 13, 14, 17, 15, 15]
+    widths = [11, 24, 20, 18, 8, 12, 11, 13, 14, 17, 16, 15, 15]
 
     rows = [[
         p.project_code,
@@ -4034,11 +4034,12 @@ def build_onsite_full_report(projects, output_dir='/tmp', label='All Works'):
         p.structure_capacity_kw,
         p.inverter_type,
         _ist(p.created_at),
+        total,
         collected,
         balance,
-    ] for p, collected, balance in data]
+    ] for p, collected, balance, total in data]
 
-    zero_count = sum(1 for _, collected, _ in data if collected <= 0)
+    zero_count = sum(1 for _, collected, _, _ in data if collected <= 0)
     title = (f'Onsite Report — {label} ({len(data)} works) · '
              f'{zero_count} with zero collection')
 
@@ -4047,18 +4048,38 @@ def build_onsite_full_report(projects, output_dir='/tmp', label='All Works'):
     ws.title = 'Onsite Summary'
     _onsite_sheet(ws, title, headers, rows, widths)
 
-    # money format; zero collection highlighted in red
+    total_col     = headers.index('Total Amount (₹)') + 1
     collected_col = headers.index('Collected (₹)') + 1
     balance_col   = headers.index('Balance (₹)') + 1
-    for i, (_, collected, balance) in enumerate(data):
+
+    for i, (_, collected, balance, total) in enumerate(data):
         bg = C_ALT_BG if i % 2 == 0 else 'FFFFFF'
         zero = collected <= 0
+        _style_data_cell(ws.cell(6 + i, total_col), total,
+                         bg=bg, align='right', number_fmt='₹#,##0')
         _style_data_cell(ws.cell(6 + i, collected_col), collected,
                          bg=C_RED_BG if zero else bg,
                          fg=C_RED_FG if zero else '000000',
                          bold=zero, align='right', number_fmt='₹#,##0')
         _style_data_cell(ws.cell(6 + i, balance_col), balance,
                          bg=bg, align='right', number_fmt='₹#,##0')
+
+    # ── TOTAL row ──
+    tr = 6 + len(data)
+    ws.row_dimensions[tr].height = 20
+    for col in range(1, len(headers) + 1):
+        cell = ws.cell(tr, col)
+        if col == 1:
+            _style_data_cell(cell, 'TOTAL', bg=C_TOTAL_BG, fg=C_TOTAL_FG, bold=True, align='center')
+        elif col == 2:
+            _style_data_cell(cell, f'{len(data)} works', bg=C_TOTAL_BG, fg=C_TOTAL_FG, bold=True)
+        elif col in (total_col, collected_col, balance_col):
+            idx = {total_col: 3, collected_col: 1, balance_col: 2}[col]
+            _style_data_cell(cell, sum(d[idx] for d in data), bg=C_TOTAL_BG, fg=C_TOTAL_FG,
+                             bold=True, align='right', number_fmt='₹#,##0')
+        else:
+            cell.fill = _fill(C_TOTAL_BG)
+            cell.border = _border()
 
     path = os.path.join(output_dir, f'OnsiteReport_{date.today().isoformat()}.xlsx')
     wb.save(path)
