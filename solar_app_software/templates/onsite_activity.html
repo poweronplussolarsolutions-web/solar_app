@@ -89,10 +89,20 @@
   </div>
 
   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+    <select id="onsiteType"
+            style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;background:var(--bg);color:var(--text)">
+      <option value="">Any activity</option>
+      <option value="delivered">Materials delivered</option>
+      <option value="completed">Installation completed</option>
+      <option value="ordered">Materials ordered</option>
+      <option value="structure">Structure work</option>
+      <option value="installation">Installation started</option>
+      <option value="electrical">Electrical</option>
+    </select>
     <label style="font-size:11px;color:var(--muted)">Month</label>
     <input id="onsiteMonth" type="month"
            style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;background:var(--bg);color:var(--text)">
-    <label style="font-size:11px;color:var(--muted)">or activity from</label>
+    <label style="font-size:11px;color:var(--muted)">or from</label>
     <input id="onsiteFrom" type="date"
            style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;background:var(--bg);color:var(--text)">
     <label style="font-size:11px;color:var(--muted)">to</label>
@@ -100,6 +110,11 @@
            style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;background:var(--bg);color:var(--text)">
   </div>
 
+  <button id="onsiteActivitySearchClear" onclick="onsiteActivityClear()"
+          style="display:none;font-size:11px;color:var(--hint);cursor:pointer;
+                 padding:2px 8px;border:0.5px solid var(--border);
+                 border-radius:20px;background:var(--bg)">Clear</button>
+</div>
   <button id="onsiteActivitySearchClear" onclick="onsiteActivityClear()"
           style="display:none;font-size:11px;color:var(--hint);cursor:pointer;
                  padding:2px 8px;border:0.5px solid var(--border);
@@ -280,6 +295,7 @@
   const toEl     = document.getElementById('onsiteTo');
   const clearBtn = document.getElementById('onsiteActivitySearchClear');
   const cards    = [...document.querySelectorAll('.proj-card')];
+    const typeEl   = document.getElementById('onsiteType');   
 
   const fmt = iso => iso.split('-').reverse().join('/');
 
@@ -292,27 +308,29 @@
     c._hit = hit;
   });
 
-  function filter() {
+   function filter() {
     const q = input.value.toLowerCase().trim();
-    const f = fromEl.value, t = toEl.value;
+    const f = fromEl.value, t = toEl.value, ty = typeEl.value;
     const dateOn = !!(f || t);
-    clearBtn.style.display = (q || dateOn) ? 'inline-block' : 'none';
+    clearBtn.style.display = (q || dateOn || ty) ? 'inline-block' : 'none';
 
     cards.forEach(card => {
       const textOk = !q || card.textContent.toLowerCase().includes(q);
       let dateOk = true, matched = [];
-      if (dateOn) {
-        matched = card._ev.filter(([d]) => (!f || d >= f) && (!t || d <= t));
+      if (dateOn || ty) {
+        matched = card._ev.filter(([d, l, k]) =>
+          (!ty || k === ty) && (!f || d >= f) && (!t || d <= t));
         dateOk = matched.length > 0;
       }
       card.style.display = (textOk && dateOk) ? 'block' : 'none';
-      if (dateOn && dateOk) {
+      if ((dateOn || ty) && dateOk) {
         card._hit.textContent = matched.map(([d, l]) => l + ' ' + fmt(d)).join(' · ');
         card._hit.style.display = 'block';
       } else {
         card._hit.style.display = 'none';
       }
     });
+    
 
     document.querySelectorAll('.stage-header').forEach(header => {
       const col = header.closest('.card');
@@ -327,7 +345,7 @@
           empty.className = 'empty-col';
           col.appendChild(empty);
         }
-        empty.textContent = (q || dateOn) ? 'No matches' : 'No projects';
+        empty.textContent = (q || dateOn || ty) ? 'No matches' : 'No projects';
         empty.style.display = '';
       } else if (empty) {
         empty.style.display = 'none';
@@ -338,14 +356,22 @@
   // Excel links carry the same range
   const dlLinks = [...document.querySelectorAll('[data-dl]')];
   dlLinks.forEach(a => a.dataset.base = a.getAttribute('href'));
+    // download links carry the type too
   function syncDownloadLinks() {
     dlLinks.forEach(a => {
       const u = new URL(a.dataset.base, window.location.origin);
       if (fromEl.value) u.searchParams.set('act_from', fromEl.value);
       if (toEl.value)   u.searchParams.set('act_to', toEl.value);
+      if (typeEl.value) u.searchParams.set('act_type', typeEl.value);
       a.setAttribute('href', u.pathname + u.search);
     });
   }
+    typeEl.addEventListener('change', apply);
+
+  window.onsiteActivityClear = function () {
+    input.value = monthEl.value = fromEl.value = toEl.value = typeEl.value = '';
+    apply();
+  };
 
   function apply() { filter(); syncDownloadLinks(); }
 

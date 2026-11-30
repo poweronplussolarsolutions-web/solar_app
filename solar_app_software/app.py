@@ -3917,44 +3917,46 @@ def _install_completed_dates(project_ids):
     return out
 
 def _onsite_events(p):
-    """[(date, label), ...] of everything that happened on this work."""
+    """[(date, label, kind), ...] — kind lets the board filter by a specific date type."""
     op = p.onsite_progress
     ev = []
     if op:
         if op.materials_ordered and op.materials_ordered_date:
-            ev.append((op.materials_ordered_date, 'Materials ordered'))
+            ev.append((op.materials_ordered_date, 'Materials ordered', 'ordered'))
         if op.materials_delivered and op.materials_delivered_date:
-            ev.append((op.materials_delivered_date, 'Materials delivered'))
+            ev.append((op.materials_delivered_date, 'Materials delivered', 'delivered'))
         pairs = [
-            (op.structure_start_date,    'Structure started'),
-            (op.structure_end_date,      'Structure finished'),
-            (op.installation_start_date, 'Installation started'),
-            (op.installation_end_date,   'Installation finished'),
-            (op.electrical_start_date,   'Electrical started'),
-            (op.electrical_end_date,     'Electrical finished'),
+            (op.structure_start_date,    'Structure started',    'structure'),
+            (op.structure_end_date,      'Structure finished',   'structure'),
+            (op.installation_start_date, 'Installation started', 'installation'),
+            (op.electrical_start_date,   'Electrical started',   'electrical'),
+            (op.electrical_end_date,     'Electrical finished',  'electrical'),
         ]
-        ev += [(d, l) for d, l in pairs if d]
+        ev += [(d, l, k) for d, l, k in pairs if d]
+    # Completion = the actual installation end date (log timestamp only as a fallback)
     co = getattr(p, 'completed_on', None)
     if co:
-        ev.append((co, 'Installation marked completed'))
+        ev.append((co, 'Installation completed', 'completed'))
     return sorted(ev, key=lambda x: x[0])
 
 
 def _attach_activity(projects):
-    """Adds p.completed_on, p.events (dates) and p.activity (JSON-ready)."""
     _attach_completed_on(projects)
     for p in projects:
         p.events = _onsite_events(p)
-        p.activity = [[d.isoformat(), label] for d, label in p.events]
+        p.activity = [[d.isoformat(), label, kind] for d, label, kind in p.events]
+
+
 def _attach_completed_on(projects):
-    """Set p.completed_on = marked-completed date, else installation_end_date."""
+    """completed_on = real installation_end_date; falls back to the date the
+    status was entered only when no end date was filled in."""
     done_ids = [p.id for p in projects
                 if p.onsite_progress and p.onsite_progress.installation_status == 'Completed']
     marked = _install_completed_dates(done_ids)
     for p in projects:
         op = p.onsite_progress
-        p.completed_on = marked.get(p.id) or (op.installation_end_date if op else None)
-
+        p.completed_on = (op.installation_end_date if op and op.installation_end_date
+                          else marked.get(p.id))
 def _onsite_sheet(ws, subtitle, headers, rows, widths):
     _page_setup(ws)
     ws.freeze_panes = 'C6'
@@ -4106,6 +4108,7 @@ def onsite_download_excel():
     year     = request.args.get('year',  type=int)
     act_from = _parse_iso_date(request.args.get('act_from'))
     act_to   = _parse_iso_date(request.args.get('act_to'))
+    act_type = request.args.get('act_type', '') 
 
     if bucket and bucket not in ONSITE_BUCKETS:
         flash('Unknown bucket.', 'danger')
@@ -4153,10 +4156,12 @@ def onsite_download_excel():
     if act_from or act_to:
         _attach_activity(projects)
         def _active(p):
-            return any((not act_from or d >= act_from) and (not act_to or d <= act_to)
-                       for d, _ in p.events)
+            return any((not act_type or k == act_type)
+                       and (not act_from or d >= act_from)
+                       and (not act_to or d <= act_to)
+                       for d, _, k in p.events)
         projects = [p for p in projects if _active(p)]
-        label += f' · activity {act_from or "…"} to {act_to or "…"}'
+        label += f' · {act_type or "activity"} {act_from or "…"} to {act_to or "…"}'
 
     if not projects:
         flash('No works match this selection.', 'warning')
