@@ -251,9 +251,8 @@
   </span>
 </div>
     {% if ns.done %}
-      {% for p in ns.done %}
-      {% set op = p.onsite_progress %}
-      <div class="proj-card" data-done="1" data-created="{{ op.installation_end_date.strftime('%Y-%m-%d') if op and op.installation_end_date else '' }}">
+            {% for p in ns.done %}
+      <div class="proj-card" data-done="1" data-created="{{ p.completed_on.strftime('%Y-%m-%d') if p.completed_on else '' }}">
         <div style="display:flex;justify-content:space-between;align-items:flex-start">
           <div class="proj-card-code">{{ p.project_code }}{% if p.coordinator %} · {{ p.coordinator.full_name }}{% endif %}</div>
           <span class="tag-pill pill-done">Complete</span>
@@ -261,7 +260,7 @@
         <div class="proj-card-name">{{ p.customer.name }}</div>
         <div class="proj-card-meta">
           {{ p.inverter_capacity_kw }} kW inverter · {{ p.panel_capacity_kw }} kW panel
-          {% if op and op.installation_end_date %} · {{ op.installation_end_date | date_fmt }}{% endif %}
+          {% if p.completed_on %} · Completed {{ p.completed_on | date_fmt }}{% endif %}
         </div>
       </div>
       {% endfor %}

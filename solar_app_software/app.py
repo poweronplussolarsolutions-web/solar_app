@@ -3840,11 +3840,7 @@ def api_toggle_daily_task():
 @login_required
 @roles_required('admin', 'payments', 'director')
 def onsite_activity():
-    """Read-only bucket board of onsite work — same staging as the onsite
-    team's board (/onsite), but for the Payments team. View-only: no links
-    into the onsite edit form, no inline actions."""
-    from sqlalchemy.orm import joinedload
-
+    """Read-only bucket board of onsite work — view-only for the Payments team."""
     projects = (Project.query
         .options(
             joinedload(Project.onsite_progress),
@@ -3860,6 +3856,7 @@ def onsite_activity():
         .order_by(Project.updated_at.desc())
         .all())
 
+    _attach_completed_on(projects)
     return render_template('onsite_activity.html', data={'projects': projects})
 def next_project_code():
     numeric = []
@@ -3904,7 +3901,30 @@ def _onsite_bucket(op):
     if op and op.materials_delivered:                  return 'Structure work'
     if op and op.materials_ordered:                    return 'Order placed'
     return 'Order pending'
+def _install_completed_dates(project_ids):
+    """{project_id: date} when Installation was last marked Completed (IST),
+    read from the ProjectLog entry 'Onsite: ... Installation: X → Completed'."""
+    if not project_ids:
+        return {}
+    rows = (db.session.query(ProjectLog.project_id, ProjectLog.action, ProjectLog.created_at)
+            .filter(ProjectLog.project_id.in_(project_ids),
+                    ProjectLog.action.like('Onsite:%'))
+            .order_by(ProjectLog.created_at).all())
+    out = {}
+    for pid, action, ts in rows:               # ascending, so the latest one wins
+        if re.search(r'Installation: \w+ → Completed', action or ''):
+            out[pid] = _ist(ts).date()
+    return out
 
+
+def _attach_completed_on(projects):
+    """Set p.completed_on = marked-completed date, else installation_end_date."""
+    done_ids = [p.id for p in projects
+                if p.onsite_progress and p.onsite_progress.installation_status == 'Completed']
+    marked = _install_completed_dates(done_ids)
+    for p in projects:
+        op = p.onsite_progress
+        p.completed_on = marked.get(p.id) or (op.installation_end_date if op else None)
 
 def _onsite_sheet(ws, subtitle, headers, rows, widths):
     _page_setup(ws)
@@ -4036,7 +4056,6 @@ def onsite_download_excel():
     year   = request.args.get('year',  type=int)
     d_from = _parse_iso_date(request.args.get('date_from'))
     d_to   = _parse_iso_date(request.args.get('date_to'))
-    # NEW: "work completed on" range (installation marked completed)
     comp_from = _parse_iso_date(request.args.get('comp_from'))
     comp_to   = _parse_iso_date(request.args.get('comp_to'))
 
@@ -4045,8 +4064,9 @@ def onsite_download_excel():
         return redirect(back)
     if bucket:
         scope = 'board'
+    if comp_from or comp_to:
+        scope = 'board'      # same set of works the board shows
 
-    # load everything effective_collected / pending_amount read, up front
     q = (Project.query
          .options(joinedload(Project.customer),
                   joinedload(Project.coordinator),
@@ -4083,7 +4103,6 @@ def onsite_download_excel():
         label = b_label
         fname = f'Onsite_{re.sub(r"[^A-Za-z0-9]+", "", b_label)}_{date.today().isoformat()}.xlsx'
 
-    # Stage-date filter (same date the board card uses)
     if d_from or d_to:
         def _in_range(p):
             d = _onsite_stage_date(p.onsite_progress, _onsite_bucket(p.onsite_progress))
@@ -4091,13 +4110,12 @@ def onsite_download_excel():
         projects = [p for p in projects if _in_range(p)]
         label += f' · stage date {d_from or "…"} to {d_to or "…"}'
 
-    # NEW: Work-completed-date filter (Completed bucket only, by installation_end_date)
     if comp_from or comp_to:
+        _attach_completed_on(projects)
         def _completed_in_range(p):
-            op = p.onsite_progress
-            if _onsite_bucket(op) != 'Completed':
+            if _onsite_bucket(p.onsite_progress) != 'Completed':
                 return False
-            d = op.installation_end_date
+            d = p.completed_on
             return bool(d) and (not comp_from or d >= comp_from) and (not comp_to or d <= comp_to)
         projects = [p for p in projects if _completed_in_range(p)]
         label += f' · work completed {comp_from or "…"} to {comp_to or "…"}'
