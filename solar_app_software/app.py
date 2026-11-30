@@ -3856,7 +3856,7 @@ def onsite_activity():
         .order_by(Project.updated_at.desc())
         .all())
 
-    _attach_completed_on(projects)
+    _attach_activity(projects)
     return render_template('onsite_activity.html', data={'projects': projects})
 def next_project_code():
     numeric = []
@@ -3916,7 +3916,36 @@ def _install_completed_dates(project_ids):
             out[pid] = _ist(ts).date()
     return out
 
+def _onsite_events(p):
+    """[(date, label), ...] of everything that happened on this work."""
+    op = p.onsite_progress
+    ev = []
+    if op:
+        if op.materials_ordered and op.materials_ordered_date:
+            ev.append((op.materials_ordered_date, 'Materials ordered'))
+        if op.materials_delivered and op.materials_delivered_date:
+            ev.append((op.materials_delivered_date, 'Materials delivered'))
+        pairs = [
+            (op.structure_start_date,    'Structure started'),
+            (op.structure_end_date,      'Structure finished'),
+            (op.installation_start_date, 'Installation started'),
+            (op.installation_end_date,   'Installation finished'),
+            (op.electrical_start_date,   'Electrical started'),
+            (op.electrical_end_date,     'Electrical finished'),
+        ]
+        ev += [(d, l) for d, l in pairs if d]
+    co = getattr(p, 'completed_on', None)
+    if co:
+        ev.append((co, 'Installation marked completed'))
+    return sorted(ev, key=lambda x: x[0])
 
+
+def _attach_activity(projects):
+    """Adds p.completed_on, p.events (dates) and p.activity (JSON-ready)."""
+    _attach_completed_on(projects)
+    for p in projects:
+        p.events = _onsite_events(p)
+        p.activity = [[d.isoformat(), label] for d, label in p.events]
 def _attach_completed_on(projects):
     """Set p.completed_on = marked-completed date, else installation_end_date."""
     done_ids = [p.id for p in projects
@@ -4049,22 +4078,18 @@ ONSITE_BUCKETS = {
 @login_required
 @roles_required(*ONSITE_EXPORT_ROLES)
 def onsite_download_excel():
-    back   = request.referrer or url_for('dashboard')
-    scope  = request.args.get('scope', 'all')
-    bucket = request.args.get('bucket', '')
-    month  = request.args.get('month', type=int)
-    year   = request.args.get('year',  type=int)
-    d_from = _parse_iso_date(request.args.get('date_from'))
-    d_to   = _parse_iso_date(request.args.get('date_to'))
-    comp_from = _parse_iso_date(request.args.get('comp_from'))
-    comp_to   = _parse_iso_date(request.args.get('comp_to'))
+    back     = request.referrer or url_for('dashboard')
+    scope    = request.args.get('scope', 'all')
+    bucket   = request.args.get('bucket', '')
+    month    = request.args.get('month', type=int)
+    year     = request.args.get('year',  type=int)
+    act_from = _parse_iso_date(request.args.get('act_from'))
+    act_to   = _parse_iso_date(request.args.get('act_to'))
 
     if bucket and bucket not in ONSITE_BUCKETS:
         flash('Unknown bucket.', 'danger')
         return redirect(back)
-    if bucket:
-        scope = 'board'
-    if comp_from or comp_to:
+    if bucket or act_from or act_to:
         scope = 'board'      # same set of works the board shows
 
     q = (Project.query
@@ -4103,22 +4128,14 @@ def onsite_download_excel():
         label = b_label
         fname = f'Onsite_{re.sub(r"[^A-Za-z0-9]+", "", b_label)}_{date.today().isoformat()}.xlsx'
 
-    if d_from or d_to:
-        def _in_range(p):
-            d = _onsite_stage_date(p.onsite_progress, _onsite_bucket(p.onsite_progress))
-            return bool(d) and (not d_from or d >= d_from) and (not d_to or d <= d_to)
-        projects = [p for p in projects if _in_range(p)]
-        label += f' · stage date {d_from or "…"} to {d_to or "…"}'
-
-    if comp_from or comp_to:
-        _attach_completed_on(projects)
-        def _completed_in_range(p):
-            if _onsite_bucket(p.onsite_progress) != 'Completed':
-                return False
-            d = p.completed_on
-            return bool(d) and (not comp_from or d >= comp_from) and (not comp_to or d <= comp_to)
-        projects = [p for p in projects if _completed_in_range(p)]
-        label += f' · work completed {comp_from or "…"} to {comp_to or "…"}'
+    # Anything that happened in the date range (materials, structure, installation, completion)
+    if act_from or act_to:
+        _attach_activity(projects)
+        def _active(p):
+            return any((not act_from or d >= act_from) and (not act_to or d <= act_to)
+                       for d, _ in p.events)
+        projects = [p for p in projects if _active(p)]
+        label += f' · activity {act_from or "…"} to {act_to or "…"}'
 
     if not projects:
         flash('No works match this selection.', 'warning')

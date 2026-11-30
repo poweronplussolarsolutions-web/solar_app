@@ -88,22 +88,23 @@
            style="border:none;outline:none;flex:1;font-size:13px;background:transparent;color:inherit">
   </div>
 
-  <div style="display:flex;align-items:center;gap:6px">
-    <label style="font-size:11px;color:var(--muted)">Stage date from</label>
-    <input id="onsiteActivityDateFrom" type="date"
+  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+    <label style="font-size:11px;color:var(--muted)">Month</label>
+    <input id="onsiteMonth" type="month"
+           style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;background:var(--bg);color:var(--text)">
+    <label style="font-size:11px;color:var(--muted)">or activity from</label>
+    <input id="onsiteFrom" type="date"
            style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;background:var(--bg);color:var(--text)">
     <label style="font-size:11px;color:var(--muted)">to</label>
-    <input id="onsiteActivityDateTo" type="date"
+    <input id="onsiteTo" type="date"
            style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;background:var(--bg);color:var(--text)">
   </div>
-    <div style="display:flex;align-items:center;gap:6px">
-    <label style="font-size:11px;color:var(--muted)">Work completed from</label>
-    <input id="onsiteCompFrom" type="date"
-           style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;background:var(--bg);color:var(--text)">
-    <label style="font-size:11px;color:var(--muted)">to</label>
-    <input id="onsiteCompTo" type="date"
-           style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;background:var(--bg);color:var(--text)">
-  </div>
+
+  <button id="onsiteActivitySearchClear" onclick="onsiteActivityClear()"
+          style="display:none;font-size:11px;color:var(--hint);cursor:pointer;
+                 padding:2px 8px;border:0.5px solid var(--border);
+                 border-radius:20px;background:var(--bg)">Clear</button>
+</div>
 
   <button id="onsiteActivitySearchClear" onclick="onsiteActivityClear()"
           style="display:none;font-size:11px;color:var(--hint);cursor:pointer;
@@ -150,7 +151,7 @@
     {% if ns.not_ordered or ns.ordered %}
       {% for p in ns.not_ordered %}
       {% set op = p.onsite_progress %}
-      <div class="proj-card" data-created="{{ op.materials_ordered_date.strftime('%Y-%m-%d') if op and op.materials_ordered_date else '' }}">
+      <div class="proj-card" data-events='{{ p.activity | tojson }}'>
         <div style="display:flex;justify-content:space-between;align-items:flex-start">
           <div class="proj-card-code">{{ p.project_code }}{% if p.coordinator %} · {{ p.coordinator.full_name }}{% elif p.coordinator_name %} · {{ p.coordinator_name }}{% endif %}</div>
           <span class="tag-pill pill-malabar">Not ordered</span>
@@ -161,7 +162,7 @@
       {% endfor %}
       {% for p in ns.ordered %}
       {% set op = p.onsite_progress %}
-      <div class="proj-card" data-created="{{ op.materials_ordered_date.strftime('%Y-%m-%d') if op and op.materials_ordered_date else '' }}">
+      <div class="proj-card" data-events='{{ p.activity | tojson }}'>
         <div style="display:flex;justify-content:space-between;align-items:flex-start">
           <div class="proj-card-code">{{ p.project_code }}{% if p.coordinator %} · {{ p.coordinator.full_name }}{% endif %}</div>
           <span class="tag-pill pill-malabar">Order placed</span>
@@ -187,7 +188,7 @@
     {% if ns.structure %}
       {% for p in ns.structure %}
       {% set op = p.onsite_progress %}
-      <div class="proj-card" data-created="{{ op.structure_start_date.strftime('%Y-%m-%d') if op and op.structure_start_date else '' }}">
+      <div class="proj-card" data-events='{{ p.activity | tojson }}'>
         <div style="display:flex;justify-content:space-between;align-items:flex-start">
           <div class="proj-card-code">{{ p.project_code }}{% if p.coordinator %} · {{ p.coordinator.full_name }}{% endif %}</div>
           <span class="tag-pill pill-struct">
@@ -220,7 +221,7 @@
     {% if ns.installation %}
       {% for p in ns.installation %}
       {% set op = p.onsite_progress %}
-      <div class="proj-card" data-created="{{ op.installation_start_date.strftime('%Y-%m-%d') if op and op.installation_start_date else '' }}">
+      <div class="proj-card" data-events='{{ p.activity | tojson }}'>
         <div style="display:flex;justify-content:space-between;align-items:flex-start">
           <div class="proj-card-code">{{ p.project_code }}{% if p.coordinator %} · {{ p.coordinator.full_name }}{% endif %}</div>
           <span class="tag-pill pill-install">
@@ -252,7 +253,7 @@
 </div>
     {% if ns.done %}
             {% for p in ns.done %}
-      <div class="proj-card" data-done="1" data-created="{{ p.completed_on.strftime('%Y-%m-%d') if p.completed_on else '' }}">
+      <div class="proj-card" data-events='{{ p.activity | tojson }}'>
         <div style="display:flex;justify-content:space-between;align-items:flex-start">
           <div class="proj-card-code">{{ p.project_code }}{% if p.coordinator %} · {{ p.coordinator.full_name }}{% endif %}</div>
           <span class="tag-pill pill-done">Complete</span>
@@ -274,38 +275,43 @@
 <script>
 (function () {
   const input    = document.getElementById('onsiteActivitySearch');
-  const dateFrom = document.getElementById('onsiteActivityDateFrom');
-  const dateTo   = document.getElementById('onsiteActivityDateTo');
-  const compFrom = document.getElementById('onsiteCompFrom');
-  const compTo   = document.getElementById('onsiteCompTo');
+  const monthEl  = document.getElementById('onsiteMonth');
+  const fromEl   = document.getElementById('onsiteFrom');
+  const toEl     = document.getElementById('onsiteTo');
   const clearBtn = document.getElementById('onsiteActivitySearchClear');
+  const cards    = [...document.querySelectorAll('.proj-card')];
 
-  function inRange(created, from, to) {
-    if (!created) return false;               // no date recorded
-    if (from && created < from) return false;
-    if (to && created > to) return false;
-    return true;
-  }
+  const fmt = iso => iso.split('-').reverse().join('/');
 
-  function matchesDate(card) {
-    const created = card.getAttribute('data-created');
-    const isDone  = card.hasAttribute('data-done');
-    // Completed cards: the "work completed" filter takes over when it is set
-    if (isDone && (compFrom.value || compTo.value))
-      return inRange(created, compFrom.value, compTo.value);
-    if (dateFrom.value || dateTo.value)
-      return inRange(created, dateFrom.value, dateTo.value);
-    return true;
-  }
+  // parse each card's events once, and add a line that shows what matched
+  cards.forEach(c => {
+    try { c._ev = JSON.parse(c.getAttribute('data-events') || '[]'); } catch (e) { c._ev = []; }
+    const hit = document.createElement('div');
+    hit.style.cssText = 'font-size:11px;color:#065f46;margin-top:4px;display:none';
+    c.appendChild(hit);
+    c._hit = hit;
+  });
 
   function filter() {
     const q = input.value.toLowerCase().trim();
-    const hasDateFilter = dateFrom.value || dateTo.value || compFrom.value || compTo.value;
-    clearBtn.style.display = (q || hasDateFilter) ? 'inline-block' : 'none';
+    const f = fromEl.value, t = toEl.value;
+    const dateOn = !!(f || t);
+    clearBtn.style.display = (q || dateOn) ? 'inline-block' : 'none';
 
-    document.querySelectorAll('.proj-card').forEach(card => {
+    cards.forEach(card => {
       const textOk = !q || card.textContent.toLowerCase().includes(q);
-      card.style.display = (textOk && matchesDate(card)) ? 'block' : 'none';
+      let dateOk = true, matched = [];
+      if (dateOn) {
+        matched = card._ev.filter(([d]) => (!f || d >= f) && (!t || d <= t));
+        dateOk = matched.length > 0;
+      }
+      card.style.display = (textOk && dateOk) ? 'block' : 'none';
+      if (dateOn && dateOk) {
+        card._hit.textContent = matched.map(([d, l]) => l + ' ' + fmt(d)).join(' · ');
+        card._hit.style.display = 'block';
+      } else {
+        card._hit.style.display = 'none';
+      }
     });
 
     document.querySelectorAll('.stage-header').forEach(header => {
@@ -321,7 +327,7 @@
           empty.className = 'empty-col';
           col.appendChild(empty);
         }
-        empty.textContent = (q || hasDateFilter) ? 'No matches' : 'No projects';
+        empty.textContent = (q || dateOn) ? 'No matches' : 'No projects';
         empty.style.display = '';
       } else if (empty) {
         empty.style.display = 'none';
@@ -329,32 +335,39 @@
     });
   }
 
+  // Excel links carry the same range
   const dlLinks = [...document.querySelectorAll('[data-dl]')];
   dlLinks.forEach(a => a.dataset.base = a.getAttribute('href'));
   function syncDownloadLinks() {
     dlLinks.forEach(a => {
       const u = new URL(a.dataset.base, window.location.origin);
-      const isCompletedLink = u.searchParams.get('bucket') === 'completed';
-      if (isCompletedLink && (compFrom.value || compTo.value)) {
-        if (compFrom.value) u.searchParams.set('comp_from', compFrom.value);
-        if (compTo.value)   u.searchParams.set('comp_to', compTo.value);
-      } else {
-        if (dateFrom.value) u.searchParams.set('date_from', dateFrom.value);
-        if (dateTo.value)   u.searchParams.set('date_to', dateTo.value);
-      }
+      if (fromEl.value) u.searchParams.set('act_from', fromEl.value);
+      if (toEl.value)   u.searchParams.set('act_to', toEl.value);
       a.setAttribute('href', u.pathname + u.search);
     });
   }
 
-  [input].forEach(el => el.addEventListener('input', filter));
-  [dateFrom, dateTo, compFrom, compTo].forEach(el => {
-    el.addEventListener('change', () => { filter(); syncDownloadLinks(); });
+  function apply() { filter(); syncDownloadLinks(); }
+
+  monthEl.addEventListener('input', () => {
+    if (!monthEl.value) { fromEl.value = toEl.value = ''; return apply(); }
+    const [y, m] = monthEl.value.split('-').map(Number);
+    const last = new Date(y, m, 0).getDate();
+    const mm = String(m).padStart(2, '0');
+    fromEl.value = `${y}-${mm}-01`;
+    toEl.value   = `${y}-${mm}-${String(last).padStart(2, '0')}`;
+    apply();
   });
 
+  ['input', 'change'].forEach(ev => {
+    fromEl.addEventListener(ev, () => { monthEl.value = ''; apply(); });
+    toEl.addEventListener(ev,   () => { monthEl.value = ''; apply(); });
+  });
+  input.addEventListener('input', filter);
+
   window.onsiteActivityClear = function () {
-    input.value = dateFrom.value = dateTo.value = compFrom.value = compTo.value = '';
-    filter();
-    syncDownloadLinks();
+    input.value = monthEl.value = fromEl.value = toEl.value = '';
+    apply();
   };
 })();
 </script>
