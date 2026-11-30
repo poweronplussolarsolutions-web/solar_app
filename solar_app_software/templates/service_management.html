@@ -304,6 +304,16 @@
   .cbd-divider { font-size: 12px; color: var(--hint); padding: 0 2px 9px; }
   .cbd-hint { font-size: 11px; color: var(--hint); margin-top: 8px; }
 
+  .cbd-download {
+    margin: 12px 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+  }
+  .cbd-download form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .cbd-download input[type="text"] {
+    font-size: 12.5px; padding: 7px 10px;
+    border: 0.5px solid var(--border); border-radius: 8px;
+    background: var(--bg); color: var(--text);
+  }
+
   .cbd-summary { display: flex; gap: 12px; flex-wrap: wrap; margin: 14px 0; }
   .cbd-stat {
     background: var(--bg); border: 0.5px solid var(--border);
@@ -747,6 +757,7 @@
     .cbd-row .form-group, .cbd-row input, .cbd-row button { width: 100%; box-sizing: border-box; }
     .cbd-divider { display: none; }
     .cbd-table-wrap { max-height: 360px; }
+    .cbd-download form, .cbd-download input[type="text"] { width: 100%; box-sizing: border-box; }
 
     .sm-pagination {
       gap: 5px;
@@ -859,6 +870,22 @@
       {% if cbd_date_str %}on {{ cbd_date_str }}{% else %}between {{ cbd_start_str }} and {{ cbd_end_str }}{% endif %}.
     </div>
     {% else %}
+
+    <!-- Excel download (grouped by who did the visit, read from notes) -->
+    <div class="cbd-download">
+      <a class="btn btn-sm"
+         href="{{ url_for('service_completed_excel', date=cbd_date_str, start_date=cbd_start_str, end_date=cbd_end_str) }}">
+        <i class="ti ti-file-spreadsheet" style="font-size:12px"></i> Download Excel (by who did it)
+      </a>
+      <form method="GET" action="{{ url_for('service_completed_excel') }}">
+        <input type="hidden" name="date" value="{{ cbd_date_str }}">
+        <input type="hidden" name="start_date" value="{{ cbd_start_str }}">
+        <input type="hidden" name="end_date" value="{{ cbd_end_str }}">
+        <input type="text" name="team" placeholder="Only done by… e.g. powerstar">
+        <button type="submit" class="btn btn-sm">Download filtered</button>
+      </form>
+    </div>
+
     <div class="cbd-summary">
       <div class="cbd-stat">
         <div class="val">{{ cbd_records | length }}</div>
@@ -1701,18 +1728,6 @@ function smRender() {
 
 /* ── Bulk selection ── */
 var smSelected = new Set();
-function smToggleSelect(checkbox, pid) {
-  var sid = checkbox.getAttribute('data-sid');
-  var card = document.getElementById('sm-card-' + pid);
-  if (checkbox.checked) {
-    smSelected.add(sid);
-    if (card) card.classList.add('is-selected');
-  } else {
-    smSelected.delete(sid);
-    if (card) card.classList.remove('is-selected');
-  }
-  smUpdateBulkBar();
-}
 function smClearSelection() {
   smSelected.clear();
   document.querySelectorAll('.sm-select-box').forEach(function(cb) { cb.checked = false; });

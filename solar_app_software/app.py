@@ -2699,6 +2699,174 @@ def service_completed_by_date():
     return render_template('service_completed_by_date.html',
         records=records, date_str=date_str, start_str=start_str, end_str=end_str,
         searched=searched, today=date.today())
+POWERON_LABEL = 'Power On Team'
+
+
+def _svc_doer(rec):
+    """Who did the visit, read from notes. Blank notes = Power On team.
+    Grouping is case/space-insensitive, so 'powerstar' and 'PowerStar ' merge."""
+    raw = re.sub(r'\s+', ' ', (rec.notes or '').strip())
+    if not raw:
+        return POWERON_LABEL.lower(), POWERON_LABEL
+    return raw.lower(), raw
+
+
+def build_service_completed_excel(recs, period, team_filter='', output_dir='/tmp'):
+    headers = ['#', 'Completed', 'MNRE No.', 'Customer', 'Phone', 'Place', 'Coordinator',
+               'Visit #', 'Panel cleaning', 'Recorded by', 'Done by (notes)']
+    n = len(headers)
+
+    # group by doer
+    groups, labels = {}, {}
+    for r in recs:
+        key, label = _svc_doer(r)
+        groups.setdefault(key, []).append(r)
+        labels.setdefault(key, label)
+
+    def _code(r):
+        c = str(r.project.project_code)
+        return int(c) if c.isdigit() else 0
+
+    # Power On first, then the rest by most visits
+    order = sorted(groups, key=lambda k: (k != POWERON_LABEL.lower(), -len(groups[k]), k))
+
+    wb = Workbook()
+    used = set()
+
+    def _sheet_name(base):
+        base = re.sub(r'[\\/*?:\[\]]', '', base)[:28] or 'Sheet'
+        name, i = base, 2
+        while name in used:
+            name = f'{base[:26]} {i}'; i += 1
+        used.add(name)
+        return name
+
+    def _titles(ws, subtitle, width):
+        _page_setup(ws)
+        for i, (txt, bg_c, fg_c, sz, italic) in enumerate([
+            ('Power On Plus Solar Solutions', C_HEADER_BG, C_HEADER_FG, 14, False),
+            (f'Service Completed — {subtitle}', C_SUBHDR_BG, C_HEADER_FG, 11, False),
+            (f'Period: {period} · Generated {date.today().strftime("%d %b %Y")}',
+             C_ALT_BG, '444444', 10, True)], 1):
+            ws.merge_cells(start_row=i, start_column=1, end_row=i, end_column=width)
+            c = ws.cell(i, 1)
+            c.value, c.fill = txt, _fill(bg_c)
+            c.font = _font(bold=not italic, color=fg_c, size=sz, italic=italic)
+            c.alignment = _center()
+        ws.row_dimensions[1].height = 28
+        ws.row_dimensions[2].height = 22
+        ws.row_dimensions[4].height = 8
+
+    def _detail_sheet(ws, subtitle, rows):
+        _titles(ws, subtitle, n)
+        ws.freeze_panes = 'A6'
+        for col, h in enumerate(headers, 1):
+            _style_header_cell(ws.cell(5, col), h)
+        row = 6
+        for i, r in enumerate(rows, 1):
+            p = r.project
+            bg = C_ALT_BG if i % 2 == 0 else 'FFFFFF'
+            coord = p.coordinator.full_name if p.coordinator else (p.coordinator_name or '—')
+            vals = [i, r.completed_date.strftime('%d %b %Y'), p.project_code, p.customer.name,
+                    p.customer.phone or '—', p.customer.place or '—', coord,
+                    r.visit_number, 'Yes' if r.panel_cleaning else 'No',
+                    r.technician.full_name if r.technician else '—',
+                    (r.notes or '').strip() or POWERON_LABEL]
+            aligns = ['center', 'center', 'center', 'left', 'center', 'left', 'left',
+                      'center', 'center', 'left', 'left']
+            for col, (v, a) in enumerate(zip(vals, aligns), 1):
+                _style_data_cell(ws.cell(row, col), v, bg=bg, align=a)
+            ws.row_dimensions[row].height = 18
+            row += 1
+        if not rows:
+            ws.merge_cells(start_row=6, start_column=1, end_row=6, end_column=n)
+            _style_data_cell(ws.cell(6, 1), 'No completed visits.', align='center')
+        for i, w in enumerate([5, 13, 11, 24, 14, 18, 20, 9, 14, 20, 30], 1):
+            ws.column_dimensions[get_column_letter(i)].width = w
+        ws.auto_filter.ref = f'A5:{get_column_letter(n)}{max(row - 1, 6)}'
+
+    # Summary
+    ws0 = wb.active
+    ws0.title = _sheet_name('Summary')
+    _titles(ws0, 'Summary by who did the service' + (f' (filter: {team_filter})' if team_filter else ''), 3)
+    for col, h in enumerate(['Done by', 'Visits completed', 'With panel cleaning'], 1):
+        _style_header_cell(ws0.cell(5, col), h)
+    row = 6
+    for i, k in enumerate(order):
+        rs = groups[k]
+        bg = C_ALT_BG if i % 2 == 0 else 'FFFFFF'
+        for col, (v, a) in enumerate(zip([labels[k], len(rs), sum(1 for x in rs if x.panel_cleaning)],
+                                         ['left', 'center', 'center']), 1):
+            _style_data_cell(ws0.cell(row, col), v, bg=bg, align=a)
+        row += 1
+    _style_data_cell(ws0.cell(row, 1), 'TOTAL', bg=C_TOTAL_BG, fg=C_TOTAL_FG, bold=True)
+    _style_data_cell(ws0.cell(row, 2), len(recs), bg=C_TOTAL_BG, fg=C_TOTAL_FG, bold=True, align='center')
+    _style_data_cell(ws0.cell(row, 3), sum(1 for x in recs if x.panel_cleaning),
+                     bg=C_TOTAL_BG, fg=C_TOTAL_FG, bold=True, align='center')
+    for i, w in enumerate([40, 18, 20], 1):
+        ws0.column_dimensions[get_column_letter(i)].width = w
+
+    # All visits — sorted by doer, then date, then MNRE no.
+    all_sorted = [r for k in order
+                  for r in sorted(groups[k], key=lambda r: (r.completed_date, _code(r)))]
+    _detail_sheet(wb.create_sheet(_sheet_name('All Visits')), 'All visits (grouped by doer)', all_sorted)
+
+    # One sheet per doer
+    for k in order:
+        rs = sorted(groups[k], key=lambda r: (r.completed_date, _code(r)))
+        _detail_sheet(wb.create_sheet(_sheet_name(labels[k])),
+                      f'{labels[k]} — {len(rs)} visit(s)', rs)
+
+    fname = f'ServiceCompleted_ByDoer_{date.today().isoformat()}.xlsx'
+    path = os.path.join(output_dir, fname)
+    wb.save(path)
+    return path
+
+
+@app.route('/service/completed_by_date/excel')
+@login_required
+@roles_required('admin')
+def service_completed_excel():
+    back = url_for('service_management')
+    try:
+        d1 = _parse_iso_date(_clean(request.args.get('date', ''), 10))
+        start = _parse_iso_date(_clean(request.args.get('start_date', ''), 10))
+        end = _parse_iso_date(_clean(request.args.get('end_date', ''), 10))
+    except ValueError:
+        d1 = start = end = None
+    team = _clean(request.args.get('team', ''), 100).lower()   # optional: only notes containing this
+
+    if d1:
+        start = end = d1
+    if not (start and end) or start > end:
+        flash('Choose a single date or a valid From/To range.', 'danger')
+        return redirect(back)
+
+    recs = (ServiceRecord.query.join(Project)
+            .options(joinedload(ServiceRecord.project).joinedload(Project.customer),
+                     joinedload(ServiceRecord.project).joinedload(Project.coordinator),
+                     joinedload(ServiceRecord.technician))
+            .filter(ServiceRecord.status == 'Completed',
+                    ServiceRecord.completed_date.isnot(None),
+                    ServiceRecord.completed_date >= start,
+                    ServiceRecord.completed_date <= end)
+            .all())
+
+    if team:
+        if team in ('poweron', 'power on', 'power on team'):
+            recs = [r for r in recs if not (r.notes or '').strip()]
+        else:
+            recs = [r for r in recs if team in (r.notes or '').lower()]
+
+    if not recs:
+        flash('No completed visits match this selection.', 'warning')
+        return redirect(back)
+
+    period = start.strftime('%d %b %Y') if start == end else \
+        f'{start.strftime("%d %b %Y")} to {end.strftime("%d %b %Y")}'
+    path = build_service_completed_excel(recs, period, team, tempfile.gettempdir())
+    return send_file(path, as_attachment=True, download_name=os.path.basename(path),
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 @app.route('/projects/<int:pid>/pre_service', methods=['POST'])
 @login_required
 @roles_required('admin', 'service')
