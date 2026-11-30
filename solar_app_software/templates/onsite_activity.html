@@ -115,17 +115,6 @@
                  padding:2px 8px;border:0.5px solid var(--border);
                  border-radius:20px;background:var(--bg)">Clear</button>
 </div>
-  <button id="onsiteActivitySearchClear" onclick="onsiteActivityClear()"
-          style="display:none;font-size:11px;color:var(--hint);cursor:pointer;
-                 padding:2px 8px;border:0.5px solid var(--border);
-                 border-radius:20px;background:var(--bg)">Clear</button>
-</div>
-
-  <button id="onsiteActivitySearchClear" onclick="onsiteActivityClear()"
-          style="display:none;font-size:11px;color:var(--hint);cursor:pointer;
-                 padding:2px 8px;border:0.5px solid var(--border);
-                 border-radius:20px;background:var(--bg)">Clear</button>
-</div>
 <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
   <a class="dl-link" style="font-size:12px;padding:7px 14px;border-radius:var(--radius);background:var(--surface)"
      data-dl href="{{ url_for('onsite_download_excel') }}">⬇ Download all onsite data (Excel)</a>
@@ -267,7 +256,7 @@
   </span>
 </div>
     {% if ns.done %}
-            {% for p in ns.done %}
+      {% for p in ns.done %}
       <div class="proj-card" data-events='{{ p.activity | tojson }}'>
         <div style="display:flex;justify-content:space-between;align-items:flex-start">
           <div class="proj-card-code">{{ p.project_code }}{% if p.coordinator %} · {{ p.coordinator.full_name }}{% endif %}</div>
@@ -366,7 +355,7 @@
       a.setAttribute('href', u.pathname + u.search);
     });
   }
-    typeEl.addEventListener('change', apply);
+  typeEl.addEventListener('change', apply);
 
   window.onsiteActivityClear = function () {
     input.value = monthEl.value = fromEl.value = toEl.value = typeEl.value = '';
@@ -391,10 +380,6 @@
   });
   input.addEventListener('input', filter);
 
-  window.onsiteActivityClear = function () {
-    input.value = monthEl.value = fromEl.value = toEl.value = '';
-    apply();
-  };
 })();
 </script>
 {% endblock %}
