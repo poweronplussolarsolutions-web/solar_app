@@ -287,7 +287,7 @@
         <th>Inverter Brand</th>
         <th>Category</th>
         <th>Status</th>
-        <th style="text-align:right">Contract</th>
+        <th style="text-align:right">Total Receivable</th>
         <th style="text-align:right">Collected</th>
         <th style="text-align:right">Pending</th>
         <th style="text-align:right">Excess</th>
@@ -539,7 +539,7 @@ function renderTable(projects) {
       <td style="text-align:center">
         <span class="aw-status-pill" style="background:${esc(p.status_bg)};color:${esc(p.status_fg)}">${esc(p.status)}</span>
       </td>
-      ${tdr(p.contract)}${tdr(p.collected)}${tdr(p.pending)}${tdr(p.excess)}${tdr(p.discounted)}
+      ${tdr(p.total_receivable)}${tdr(p.collected)}${tdr(p.pending)}${tdr(p.excess)}${tdr(p.discounted)}
 ${SHOW_COMMISSION ? tdr(p.commission) + tdr(p.commission_due) : ''}
 ${tdTick(p.first_payment)}${tdTick(p.second_payment)}
 ${td(p.coordinator)}${td(p.doc_staff)}${tdc(p.created)}

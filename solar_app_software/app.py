@@ -13222,7 +13222,7 @@ def build_allworks_full_report(projects, project_type_filter='All', work_categor
 
     headers = ['MNRE No.', 'Customer', 'Phone', 'Place', 'Sub Co', 'Type', 'Subtype',
            'Inverter (kW)', 'Panel (kW)', 'Roof', 'Panel Brand', 'Inverter Brand', 'Status',
-           'Contract (₹)', 'Collected (₹)', 'Pending (₹)', 'Excess (₹)', 'Discounted (₹)']
+           'Total Receivable (₹)', 'Collected (₹)', 'Pending (₹)', 'Excess (₹)', 'Discounted (₹)']
     if show_commission:
         headers.append('Commission (₹)')
         headers.append('Commission To Pay (₹)')
@@ -13279,7 +13279,7 @@ def build_allworks_full_report(projects, project_type_filter='All', work_categor
         p.project_type, p.project_subtype or '—',
         p.inverter_capacity_kw, p.panel_capacity_kw, p.roof_type_display, pb, ib,
         p.status,
-        float(p.total_amount or 0), float(p.collected_amount or 0), pend, excess, discounted]
+        float(p.total_receivable), float(p.effective_collected), pend, excess, discounted]
         fmts   = [None, None, None, None, None, None, None,
           '0.##', '0.##', None, None, None,
           None, '₹#,##0', '₹#,##0', '₹#,##0', '₹#,##0', '₹#,##0']
@@ -13319,8 +13319,8 @@ def build_allworks_full_report(projects, project_type_filter='All', work_categor
             _style_data_cell(ws.cell(row, col), val, bg=c_bg, fg=c_fg, align=aln, number_fmt=fmt)
         row += 1
 
-    total_val  = sum(float(p.total_amount or 0) for p in sorted_projects)
-    total_coll = sum(float(p.collected_amount or 0) for p in sorted_projects)
+    total_val  = sum(p.total_receivable for p in sorted_projects)
+    total_coll = sum(p.effective_collected for p in sorted_projects)
     total_pend = sum(p.pending_amount for p in sorted_projects)
     total_comm = sum(_project_commission_total(p) for p in sorted_projects) if show_commission else 0
     total_due  = sum(_suggested_commission(p) for p in sorted_projects) if show_commission else 0
@@ -13560,7 +13560,7 @@ def all_works_preview_data():
             'status':        p.status,
             'status_bg':     bg,
             'status_fg':     fg,
-            'contract':      _inr_fmt(p.total_amount),
+            'total_receivable': _inr_fmt(p.total_receivable),
             'collected':     _inr_fmt(p.effective_collected),
             'pending':       _inr_fmt(p.pending_amount),
             'first_payment':  ('First'  in instalments) if is_loan else None,
