@@ -2500,6 +2500,8 @@ document.querySelectorAll('.adj-target-input').forEach(function (inp) {
    ══════════════════════════════════════════════════════ #}
 <div class="card" id="documents">
   <div class="card-title">Documents</div>
+  {% set doc_labels = {'CD Payment Receipt': 'CD Payment'} %}
+  {% if proj.documents %}
   {% if proj.documents %}
   <div class="table-wrap">
   <table>
@@ -2507,7 +2509,7 @@ document.querySelectorAll('.adj-target-input').forEach(function (inp) {
     <tbody>
       {% for doc in proj.documents %}
       <tr>
-        <td>{{ doc.doc_type }}</td>
+        <td>{{ doc_labels.get(doc.doc_type, doc.doc_type) }}</td>
         <td><span class="badge">{{ doc.status }}</span></td>
         <td style="font-size:12px;color:var(--muted)">{{ doc.received_date | date_fmt }}</td>
         <td style="font-size:12px;color:var(--muted)">{{ doc.notes or '—' }}</td>
