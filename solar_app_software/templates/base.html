@@ -553,10 +553,10 @@
       {% endif %}
 
       {% if current_user.is_authenticated and current_user.role in ['admin','service','documents','office','documents_k','director'] %}
-<a class="nav-link" href="{{ url_for('installations') }}">App Installations</a>
+<a class="nav-link" href="{{ url_for('installations') }}"><span class="dot"></span>App Installations</a>
 {% endif %}
 {% if current_user.is_authenticated and current_user.role in ['admin','onsite','service','office','director'] %}
-<a class="nav-link" href="{{ url_for('complaints') }}">Complaints</a>
+<a class="nav-link" href="{{ url_for('complaints') }}"><span class="dot"></span>Complaints</a>
 {% endif %}
       {% if current_user.role in ['admin','service'] %}
 <li class="nav-item">
