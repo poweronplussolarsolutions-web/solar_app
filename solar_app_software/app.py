@@ -1271,10 +1271,80 @@ class AppInstallation(db.Model):
     scheduled_date = db.Column(db.Date)
     completed_date = db.Column(db.Date)
     installed_by   = db.Column(db.Integer, db.ForeignKey('users.id'))
-    status         = db.Column(db.Enum('Pending','Scheduled','Completed'), default='Pending')
+    assigned_to    = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    assigned_by    = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    status         = db.Column(db.Enum('Pending','Assigned','Scheduled','In Progress','Completed','Not Attended','Rescheduled'), default='Pending')
+    not_attended_reason = db.Column(db.Text, nullable=True)
+    reschedule_reason   = db.Column(db.Text, nullable=True)
+    next_visit_date     = db.Column(db.Date, nullable=True)
     notes          = db.Column(db.Text)
     created_at     = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at     = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     project        = db.relationship('Project', backref=db.backref('app_install', uselist=False))
+    technician     = db.relationship('User', foreign_keys=[assigned_to])
+    assigner       = db.relationship('User', foreign_keys=[assigned_by])
+    installer      = db.relationship('User', foreign_keys=[installed_by])
+
+
+class InstallationHistory(db.Model):
+    __tablename__ = 'installation_history'
+    id = db.Column(db.Integer, primary_key=True)
+    installation_id = db.Column(db.Integer, db.ForeignKey('app_installations.id'), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    action = db.Column(db.String(100), nullable=False)
+    remarks = db.Column(db.Text, nullable=True)
+    old_status = db.Column(db.String(50), nullable=True)
+    new_status = db.Column(db.String(50), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    installation = db.relationship('AppInstallation', backref=db.backref('history', lazy='dynamic', order_by='InstallationHistory.created_at.desc()'))
+    user = db.relationship('User')
+
+
+class ServiceComplaint(db.Model):
+    __tablename__ = 'service_complaints'
+    id = db.Column(db.Integer, primary_key=True)  # Internal DB key only; never shown as a complaint number
+    project_id = db.Column(db.Integer, db.ForeignKey('projects.id'), nullable=False)
+    handling_type = db.Column(db.String(20), nullable=False)  # internal / utl
+    utl_complaint_id = db.Column(db.String(100), nullable=True)  # UTL-provided external ID only
+    complaint_category = db.Column(db.String(100), nullable=True)
+    description = db.Column(db.Text, nullable=False)
+    priority = db.Column(db.String(20), default='Normal')
+    reported_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    assigned_to = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    assigned_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    scheduled_date = db.Column(db.Date, nullable=True)
+    attended_date = db.Column(db.Date, nullable=True)
+    next_visit_date = db.Column(db.Date, nullable=True)
+    resolved_date = db.Column(db.Date, nullable=True)
+    status = db.Column(db.String(50), nullable=False, default='Open')
+    not_attended_reason = db.Column(db.Text, nullable=True)
+    reschedule_reason = db.Column(db.Text, nullable=True)
+    resolution_notes = db.Column(db.Text, nullable=True)
+    external_registered_date = db.Column(db.Date, nullable=True)
+    last_followup_date = db.Column(db.Date, nullable=True)
+    followup_notes = db.Column(db.Text, nullable=True)
+    resolution_confirmed_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    project = db.relationship('Project', backref='service_complaints')
+    reporter = db.relationship('User', foreign_keys=[reported_by])
+    technician = db.relationship('User', foreign_keys=[assigned_to])
+    assigner = db.relationship('User', foreign_keys=[assigned_by])
+    resolver = db.relationship('User', foreign_keys=[resolution_confirmed_by])
+
+
+class ComplaintHistory(db.Model):
+    __tablename__ = 'complaint_history'
+    id = db.Column(db.Integer, primary_key=True)
+    complaint_id = db.Column(db.Integer, db.ForeignKey('service_complaints.id'), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    action = db.Column(db.String(100), nullable=False)
+    remarks = db.Column(db.Text, nullable=True)
+    old_status = db.Column(db.String(50), nullable=True)
+    new_status = db.Column(db.String(50), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    complaint = db.relationship('ServiceComplaint', backref=db.backref('history', lazy='dynamic', order_by='ComplaintHistory.created_at.desc()'))
+    user = db.relationship('User')
 class PanelDetails(db.Model):
     __tablename__ = 'panel_details'
     id                      = db.Column(db.Integer, primary_key=True)
@@ -8201,10 +8271,9 @@ def documents(pid):
             if not AppInstallation.query.filter_by(project_id=pid).first():
                 db.session.add(AppInstallation(project_id=pid, status='Pending', scheduled_date=date.today()))
                 log_action(pid, 'KSEB connection complete → App Installation queued', new_val='Pending')
-                # for u in User.query.filter_by(role='service', is_active=True).all():
-                #     create_notification(u.id, pid,
-                #     f'KSEB connection done for {proj.project_code} — {proj.customer.name} '
-                #     f'({proj.inverter_capacity_kw} kW). Schedule app installation.', 'task')
+                for u in User.query.filter_by(role='service', is_active=True, is_deleted=False).all():
+                    create_notification(u.id, pid,
+                        f'KSEB connection done for {proj.project_code} — {proj.customer.name}. App installation is ready for assignment.', 'task')
 
     
         if current_user.role == 'admin' and was_complete and proj.doc_staff_id:
@@ -10023,14 +10092,16 @@ def subsidy(pid):
 @roles_required('admin', 'service', 'documents','office','documents_k','director')
 def installations():
     today = date.today()
-    pending = AppInstallation.query.filter_by(status='Pending').all()
-    for i in pending:
-        i.days_pending = (today - i.created_at.date()).days
-
-    return render_template('installations.html',
-        pending=pending,
-        completed=AppInstallation.query.filter_by(status='Completed').all(),
-        today=today)
+    query = AppInstallation.query.join(Project).filter(Project.status != 'Cancelled')
+    if current_user.role == 'service':
+        query = query.filter(AppInstallation.assigned_to == current_user.id)
+    all_installs = query.order_by(AppInstallation.created_at.desc()).all()
+    pending = [i for i in all_installs if i.status != 'Completed']
+    completed = [i for i in all_installs if i.status == 'Completed']
+    for item in pending:
+        item.days_pending = (today - item.created_at.date()).days
+    technicians = User.query.filter_by(role='service', is_active=True, is_deleted=False).order_by(User.full_name).all() if current_user.role == 'admin' else []
+    return render_template('installations.html', pending=pending, completed=completed, today=today, technicians=technicians)
 @app.route('/installations/map')
 @login_required
 @roles_required('admin', 'service', 'documents', 'office', 'documents_k', 'director')
@@ -11079,27 +11150,277 @@ def api_service_stats():
         'completed_total': ServiceRecord.query.filter_by(status='Completed').count(),
     })
 
+def add_installation_history(installation, action, remarks=None, old_status=None, new_status=None):
+    db.session.add(InstallationHistory(installation_id=installation.id, user_id=current_user.id, action=action, remarks=remarks, old_status=old_status, new_status=new_status))
+
+
+@app.route('/installations/<int:installation_id>/assign', methods=['POST'])
+@login_required
+@roles_required('admin')
+def assign_installation(installation_id):
+    install = AppInstallation.query.get_or_404(installation_id)
+    technician_id = request.form.get('assigned_to', type=int)
+    technician = User.query.filter_by(id=technician_id, role='service', is_active=True, is_deleted=False).first()
+    if not technician:
+        flash('Select a valid active service technician.', 'danger')
+        return redirect(url_for('installations'))
+    old_status = install.status
+    install.assigned_to = technician.id
+    install.assigned_by = current_user.id
+    if install.status in ('Pending', 'Not Attended', 'Rescheduled'):
+        install.status = 'Assigned'
+    add_installation_history(install, 'Technician Assigned', f'Assigned to {technician.full_name}', old_status, install.status)
+    create_notification(technician.id, install.project_id, f'App installation assigned: {install.project.project_code} — {install.project.customer.name}.', 'task')
+    db.session.commit()
+    flash('Installation technician assigned.', 'success')
+    return redirect(url_for('installations'))
+
+
+@app.route('/installations/<int:installation_id>')
+@login_required
+@roles_required('admin', 'service')
+def installation_detail(installation_id):
+    install = AppInstallation.query.get_or_404(installation_id)
+    if current_user.role == 'service' and install.assigned_to != current_user.id:
+        abort(403)
+    return render_template('installation_detail.html', installation=install)
+
+
 @app.route('/projects/<int:pid>/installation', methods=['POST'])
 @login_required
 @roles_required('admin', 'service')
 def update_installation(pid):
-    proj    = Project.query.get_or_404(pid)
-    install = proj.app_install or AppInstallation(project_id=pid)
-    install.status         = request.form.get('status', install.status)
-    install.scheduled_date = date.fromisoformat(request.form['scheduled_date']) if request.form.get('scheduled_date') else install.scheduled_date
-    install.completed_date = date.fromisoformat(request.form['completed_date']) if request.form.get('completed_date') else install.completed_date
-    install.installed_by   = current_user.id
-    install.notes          = _clean(request.form.get('notes', ''), 500)
-    if install.status == 'Completed':
-        log_action(pid, 'App installation completed', new_val='Completed')
-        
+    proj = Project.query.get_or_404(pid)
+    install = proj.app_install or AppInstallation(project_id=pid, status='Pending')
+    if current_user.role == 'service' and install.assigned_to != current_user.id:
+        abort(403)
+    allowed = {'Pending', 'Assigned', 'Scheduled', 'In Progress', 'Completed', 'Not Attended', 'Rescheduled'}
+    new_status = request.form.get('status', install.status).strip()
+    if new_status not in allowed:
+        flash('Invalid installation status.', 'danger')
+        return redirect(url_for('project_detail', pid=pid))
+    old_status = install.status
+    remarks = _clean(request.form.get('notes', ''), 2000)
+    scheduled_raw = request.form.get('scheduled_date', '')
+    if new_status == 'Scheduled':
+        if not scheduled_raw:
+            flash('Select the scheduled date.', 'danger')
+            return redirect(url_for('project_detail', pid=pid))
+        try:
+            install.scheduled_date = date.fromisoformat(scheduled_raw)
+        except ValueError:
+            flash('Invalid scheduled date.', 'danger')
+            return redirect(url_for('project_detail', pid=pid))
+    if new_status == 'Not Attended':
+        if not remarks:
+            flash('Reason is required when installation is not attended.', 'danger')
+            return redirect(url_for('project_detail', pid=pid))
+        install.not_attended_reason = remarks
+    if new_status == 'Rescheduled':
+        reason = _clean(request.form.get('reschedule_reason', ''), 1000)
+        next_raw = request.form.get('next_visit_date', '')
+        if not reason or not next_raw:
+            flash('Reschedule reason and next visit date are required.', 'danger')
+            return redirect(url_for('project_detail', pid=pid))
+        try:
+            install.next_visit_date = date.fromisoformat(next_raw)
+        except ValueError:
+            flash('Invalid next visit date.', 'danger')
+            return redirect(url_for('project_detail', pid=pid))
+        install.reschedule_reason = reason
+        install.scheduled_date = install.next_visit_date
+    if new_status == 'Completed':
+        install.completed_date = date.today()
+        install.installed_by = current_user.id
+        install.not_attended_reason = None
+        log_action(pid, 'App installation completed', old_val=old_status, new_val='Completed')
+    install.status = new_status
+    install.notes = remarks or install.notes
     if not install.id:
         db.session.add(install)
+        db.session.flush()
+    add_installation_history(install, 'Installation Updated', remarks or install.reschedule_reason, old_status, new_status)
     db.session.flush()
-    auto_advance_stage(proj)
+    if new_status == 'Completed':
+        auto_advance_stage(proj)
     db.session.commit()
     flash('Installation record updated.', 'success')
     return redirect(url_for('project_detail', pid=pid))
+
+
+# ==========================================================
+# SERVICE COMPLAINT MANAGEMENT (separate from periodic ServiceRecord)
+# ==========================================================
+
+def add_complaint_history(complaint, action, remarks=None, old_status=None, new_status=None):
+    db.session.add(ComplaintHistory(complaint_id=complaint.id, user_id=current_user.id, action=action, remarks=remarks, old_status=old_status, new_status=new_status))
+
+
+@app.route('/complaints')
+@login_required
+@roles_required('admin', 'onsite', 'service', 'office', 'director')
+def complaints():
+    query = ServiceComplaint.query.join(Project)
+    if current_user.role == 'service':
+        query = query.filter(ServiceComplaint.handling_type == 'internal', ServiceComplaint.assigned_to == current_user.id)
+    kind = request.args.get('type', '').strip()
+    status_filter = request.args.get('status', '').strip()
+    search = _clean(request.args.get('q', ''), 100)
+    if kind in ('internal', 'utl'):
+        query = query.filter(ServiceComplaint.handling_type == kind)
+    if status_filter:
+        query = query.filter(ServiceComplaint.status == status_filter)
+    if search:
+        query = query.filter(Project.project_code.ilike(f'%{search}%'))
+    items = query.order_by(ServiceComplaint.created_at.desc()).limit(500).all()
+    return render_template('complaints.html', complaints=items)
+
+
+@app.route('/complaints/register', methods=['GET', 'POST'])
+@login_required
+@roles_required('admin', 'onsite')
+def register_complaint():
+    if request.method == 'POST':
+        code = _clean(request.form.get('project_code', ''), 30)
+        kind = request.form.get('handling_type', '').strip()
+        description = _clean(request.form.get('description', ''), 5000)
+        category = _clean(request.form.get('complaint_category', ''), 100)
+        priority = request.form.get('priority', 'Normal')
+        if kind not in ('internal', 'utl') or not description:
+            flash('Select complaint type and enter complaint details.', 'danger')
+            return redirect(url_for('register_complaint'))
+        project = Project.query.filter_by(project_code=code).first()
+        if not project:
+            flash('Project / MNRE number not found.', 'danger')
+            return redirect(url_for('register_complaint'))
+        if priority not in ('Low', 'Normal', 'High', 'Urgent'):
+            priority = 'Normal'
+        utl_id = None
+        registered_date = None
+        initial_status = 'Open'
+        if kind == 'utl':
+            utl_id = _clean(request.form.get('utl_complaint_id', ''), 100)
+            if not utl_id:
+                flash('Enter the UTL Complaint ID supplied by UTL.', 'danger')
+                return redirect(url_for('register_complaint'))
+            raw_date = request.form.get('external_registered_date', '')
+            if raw_date:
+                try:
+                    registered_date = date.fromisoformat(raw_date)
+                except ValueError:
+                    flash('Invalid UTL registration date.', 'danger')
+                    return redirect(url_for('register_complaint'))
+            initial_status = 'Registered with UTL'
+        item = ServiceComplaint(project_id=project.id, handling_type=kind, utl_complaint_id=utl_id,
+            complaint_category=category, description=description, priority=priority,
+            reported_by=current_user.id, external_registered_date=registered_date,
+            status=initial_status, assigned_to=None, assigned_by=None)
+        db.session.add(item)
+        db.session.flush()
+        add_complaint_history(item, 'Complaint Registered', description, None, initial_status)
+        db.session.commit()
+        flash('Complaint registered.', 'success')
+        return redirect(url_for('complaint_detail', complaint_id=item.id))
+    return render_template('complaint_register.html')
+
+
+@app.route('/complaints/<int:complaint_id>')
+@login_required
+@roles_required('admin', 'onsite', 'service', 'office', 'director')
+def complaint_detail(complaint_id):
+    item = ServiceComplaint.query.get_or_404(complaint_id)
+    if current_user.role == 'service' and (item.handling_type != 'internal' or item.assigned_to != current_user.id):
+        abort(403)
+    technicians = User.query.filter_by(role='service', is_active=True, is_deleted=False).order_by(User.full_name).all() if current_user.role == 'admin' else []
+    return render_template('complaint_detail.html', complaint=item, technicians=technicians)
+
+
+@app.route('/complaints/<int:complaint_id>/assign', methods=['POST'])
+@login_required
+@roles_required('admin')
+def assign_complaint(complaint_id):
+    item = ServiceComplaint.query.get_or_404(complaint_id)
+    if item.handling_type != 'internal':
+        flash('UTL complaints are not assigned to our technicians.', 'danger')
+        return redirect(url_for('complaint_detail', complaint_id=item.id))
+    tech = User.query.filter_by(id=request.form.get('assigned_to', type=int), role='service', is_active=True, is_deleted=False).first()
+    if not tech:
+        flash('Select an active service technician.', 'danger')
+        return redirect(url_for('complaint_detail', complaint_id=item.id))
+    old = item.status
+    item.assigned_to, item.assigned_by, item.status = tech.id, current_user.id, 'Assigned'
+    add_complaint_history(item, 'Technician Assigned', f'Assigned to {tech.full_name}', old, item.status)
+    create_notification(tech.id, item.project_id, f'New complaint assigned for {item.project.project_code} — {item.project.customer.name}.', 'task')
+    db.session.commit()
+    flash('Technician assigned.', 'success')
+    return redirect(url_for('complaint_detail', complaint_id=item.id))
+
+
+@app.route('/complaints/<int:complaint_id>/update', methods=['POST'])
+@login_required
+@roles_required('admin', 'onsite', 'service', 'office', 'director')
+def update_complaint(complaint_id):
+    item = ServiceComplaint.query.get_or_404(complaint_id)
+    if current_user.role == 'service' and (item.handling_type != 'internal' or item.assigned_to != current_user.id):
+        abort(403)
+    old = item.status
+    if item.handling_type == 'utl':
+        if current_user.role == 'service':
+            abort(403)
+        allowed = {'Registered with UTL', 'Waiting for UTL Technician', 'UTL Technician Attended', 'UTL Rescheduled', 'UTL Follow-up', 'UTL Resolved'}
+        new_status = request.form.get('status', '').strip()
+        notes = _clean(request.form.get('followup_notes', ''), 3000)
+        if new_status not in allowed or (new_status == 'UTL Resolved' and not notes):
+            flash('Choose a valid UTL status; resolution details are required to close.', 'danger')
+            return redirect(url_for('complaint_detail', complaint_id=item.id))
+        item.status, item.followup_notes, item.last_followup_date = new_status, notes, date.today()
+        if new_status == 'UTL Resolved':
+            item.resolved_date, item.resolution_confirmed_by = date.today(), current_user.id
+        add_complaint_history(item, 'UTL Follow-up Updated', notes, old, new_status)
+    else:
+        allowed = {'Assigned', 'Scheduled', 'In Progress', 'Attended - Resolved', 'Attended - Not Resolved', 'Not Attended', 'Rescheduled'}
+        new_status = request.form.get('status', '').strip()
+        remarks = _clean(request.form.get('remarks', ''), 3000)
+        if new_status not in allowed:
+            flash('Invalid internal complaint status.', 'danger')
+            return redirect(url_for('complaint_detail', complaint_id=item.id))
+        if new_status == 'Scheduled':
+            raw = request.form.get('scheduled_date', '')
+            if not raw:
+                flash('Scheduled date is required.', 'danger')
+                return redirect(url_for('complaint_detail', complaint_id=item.id))
+            try: item.scheduled_date = date.fromisoformat(raw)
+            except ValueError:
+                flash('Invalid scheduled date.', 'danger')
+                return redirect(url_for('complaint_detail', complaint_id=item.id))
+        if new_status == 'Not Attended':
+            if not remarks:
+                flash('Reason is required when the visit is not attended.', 'danger')
+                return redirect(url_for('complaint_detail', complaint_id=item.id))
+            item.not_attended_reason = remarks
+        if new_status == 'Rescheduled':
+            reason = _clean(request.form.get('reschedule_reason', ''), 1000)
+            raw = request.form.get('next_visit_date', '')
+            if not reason or not raw:
+                flash('Reschedule reason and next visit date are required.', 'danger')
+                return redirect(url_for('complaint_detail', complaint_id=item.id))
+            try: item.next_visit_date = date.fromisoformat(raw)
+            except ValueError:
+                flash('Invalid next visit date.', 'danger')
+                return redirect(url_for('complaint_detail', complaint_id=item.id))
+            item.reschedule_reason, item.scheduled_date = reason, item.next_visit_date
+        if new_status in ('Attended - Resolved', 'Attended - Not Resolved'):
+            if not remarks:
+                flash('Enter technician visit / resolution remarks.', 'danger')
+                return redirect(url_for('complaint_detail', complaint_id=item.id))
+            item.attended_date, item.resolution_notes = date.today(), remarks
+        if new_status == 'Attended - Resolved':
+            item.resolved_date, item.resolution_confirmed_by = date.today(), current_user.id
+        add_complaint_history(item, 'Internal Complaint Updated', remarks or item.reschedule_reason, old, new_status)
+        item.status = new_status
+    db.session.commit()
+    flash('Complaint updated.', 'success')
+    return redirect(url_for('complaint_detail', complaint_id=item.id))
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -1,290 +1,31 @@
 {% extends "base.html" %}
-{% block title %}Installations — Solar App{% endblock %}
-{% block page_title %}App Installations{% endblock %}
-{% block topbar_actions %}
-  <a href="{{ url_for('app_install_map') }}" class="btn btn-sm" aria-label="Open installations map view">📍 Map view</a>
-{% endblock %}
 {% block content %}
-
-<style>
-  /* ── Shared text-size helpers (replaces repeated inline font-size styles) ── */
-  .cell-primary { font-weight: 500; }
-  .cell-secondary { font-size: 13px; }
-  .cell-meta { font-size: 12px; color: var(--muted); }
-
-  /* ── Overdue pending row ── */
-  .row-overdue { background: var(--red-50, #fef2f2); }
-  .badge-overdue {
-    display: inline-block;
-    font-size: 10px;
-    font-weight: 600;
-    color: var(--red-700, #b91c1c);
-    background: var(--red-100, #fee2e2);
-    border-radius: 4px;
-    padding: 1px 6px;
-    margin-left: 6px;
-    white-space: nowrap;
-    vertical-align: middle;
-  }
-
-  /* ── Card weighting: pending draws the eye, completed recedes ── */
-  .card-pending {
-    border-left: 3px solid var(--amber-500, #f59e0b);
-  }
-  .card-completed {
-    opacity: 0.92;
-  }
-  .card-completed .card-title {
-    color: var(--muted);
-  }
-
-  /* ── Truncated address with tooltip ── */
-  .td-address-truncate {
-    max-width: 180px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  /* ── Sticky table headers on desktop scroll ── */
-  @media (min-width: 641px) {
-    .pending-table thead th,
-    .completed-table thead th {
-      position: sticky;
-      top: 0;
-      background: var(--surface, #fff);
-      z-index: 1;
-    }
-  }
-
-  /* Stack the two cards vertically on narrow screens */
-  @media (max-width: 768px) {
-    .two-col {
-      display: block !important;
-    }
-    .two-col > .card + .card {
-      margin-top: 16px;
-    }
-  }
-
-  /* ── Pending table → card list on mobile ── */
-  @media (max-width: 640px) {
-    .pending-table thead { display: none; }
-
-    .pending-table tbody tr {
-      display: block;
-      border: 0.5px solid var(--border);
-      border-radius: var(--radius);
-      padding: 12px;
-      margin-bottom: 12px;
-      background: var(--surface, #fff);
-    }
-
-    .pending-table tbody td {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 8px;
-      padding: 4px 0;
-      border: none;
-      font-size: 13px;
-    }
-
-    /* Label injected via data-label */
-    .pending-table tbody td::before {
-      content: attr(data-label);
-      font-size: 11px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--hint);
-      white-space: nowrap;
-      flex-shrink: 0;
-      min-width: 80px;
-    }
-
-    /* Address truncation doesn't apply in card view */
-    .td-address-truncate {
-      max-width: none;
-      overflow: visible;
-      text-overflow: clip;
-      white-space: normal;
-    }
-
-    /* Action cells: full width, stack vertically */
-    .pending-table tbody td.td-actions {
-      flex-direction: column;
-      align-items: stretch;
-    }
-    .pending-table tbody td.td-actions::before {
-      display: none;
-    }
-    .pending-table tbody td.td-actions form {
-      width: 100%;
-    }
-    .pending-table tbody td.td-actions input[type="date"] {
-      width: 100%;
-      box-sizing: border-box;
-    }
-    .pending-table tbody td.td-actions .btn {
-      width: 100%;
-      justify-content: center;
-      margin-top: 4px;
-    }
-  }
-
-  /* ── Completed table → card list on mobile ── */
-  @media (max-width: 640px) {
-    .completed-table thead { display: none; }
-
-    .completed-table tbody tr {
-      display: block;
-      border: 0.5px solid var(--border);
-      border-radius: var(--radius);
-      padding: 12px;
-      margin-bottom: 10px;
-      background: var(--surface, #fff);
-    }
-
-    .completed-table tbody td {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 3px 0;
-      border: none;
-      font-size: 13px;
-    }
-
-    .completed-table tbody td::before {
-      content: attr(data-label);
-      font-size: 11px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--hint);
-      white-space: nowrap;
-      flex-shrink: 0;
-      min-width: 80px;
-    }
-  }
-</style>
-
-<div class="two-col">
-  <!-- ── Pending ── -->
-  <div class="card card-pending">
-    <div class="card-title">Pending installations ({{ pending | length }})</div>
-    {% if pending %}
-    <div style="overflow-x:auto;-webkit-overflow-scrolling:touch">
-    <table class="pending-table">
-      <thead>
-        <tr>
-          <th>Project</th><th>Customer</th><th>Phone</th>
-          <th>Address</th><th>Map</th><th>Inverter kW</th><th>Panel kW</th><th></th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for i in pending %}
-        {# days_pending should be computed in the route, e.g.:
-           i.days_pending = (date.today() - i.project.created_at.date()).days
-           Falls back to not showing a badge if not provided. #}
-        <tr{% if i.days_pending and i.days_pending > 14 %} class="row-overdue"{% endif %}>
-          <td data-label="Project" class="cell-primary">
-            <a href="{{ url_for('project_detail', pid=i.project_id) }}"
-               style="color:var(--amber-600)">{{ i.project.project_code }}</a>
-            {% if i.days_pending and i.days_pending > 14 %}
-            <span class="badge-overdue" title="Pending for {{ i.days_pending }} days">⚠ {{ i.days_pending }}d</span>
-            {% endif %}
-          </td>
-
-          <td data-label="Customer">{{ i.project.customer.name }}</td>
-
-          <td data-label="Phone" class="cell-secondary">
-            {{ i.project.customer.phone or '—' }}
-          </td>
-
-          <td data-label="Address" class="cell-meta td-address-truncate"
-              title="{{ i.project.customer.full_address or '' }}">
-            {{ i.project.customer.full_address or '—' }}
-          </td>
-
-          <td data-label="Map" class="cell-meta">
-            {% set gt = i.project.geo_tag %}
-            {% if gt and gt.has_gps %}
-              <a href="https://www.google.com/maps?q={{ gt.latitude }},{{ gt.longitude }}"
-                 target="_blank" rel="noopener" style="color:var(--teal-600)"
-                 aria-label="View {{ i.project.customer.name }} location on map">📍 View</a>
-            {% elif gt and gt.maps_url %}
-              <a href="{{ gt.maps_url }}" target="_blank" rel="noopener" style="color:var(--teal-600)"
-                 aria-label="Open saved map link for {{ i.project.customer.name }}">📍 Link</a>
-            {% else %}
-              <span style="color:var(--hint)">—</span>
-            {% endif %}
-          </td>
-
-          <td data-label="Inverter kW" class="cell-meta">
-            {{ i.project.inverter_capacity_kw }} kW
-          </td>
-
-          <td data-label="Panel kW" class="cell-meta">
-            {{ i.project.panel_capacity_kw }} kW
-          </td>
-
-          <td class="td-actions">
-            {# Role check updated to reflect appinstall -> service rename #}
-            {% if current_user.role in ['admin','service'] %}
-            <form method="POST" action="{{ url_for('update_installation', pid=i.project_id) }}"
-                  style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"
-                  onsubmit="return confirm('Mark this installation as completed?');">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <input type="hidden" name="status" value="Completed"/>
-              <input type="date" name="completed_date" value="{{ today.strftime('%Y-%m-%d') }}"
-                     max="{{ today.strftime('%Y-%m-%d') }}" style="font-size:12px;padding:2px 4px"/>
-              <button type="submit" class="btn btn-sm btn-primary"
-                      onclick="this.disabled=true;this.form.submit();">Mark done</button>
-            </form>
-            {% else %}
-            <span style="font-size:12px;color:var(--hint)">—</span>
-            {% endif %}
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    </div>
-    {% else %}
-    <div style="color:var(--hint);font-size:13px;padding:12px 0">No pending installations.</div>
-    {% endif %}
+<div class="container-fluid py-3">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <div><h3>App Installations</h3><p class="text-muted mb-0">KSEB-connected projects awaiting app setup</p></div>
   </div>
-
-  <!-- ── Completed ── -->
-  <div class="card card-completed">
-    <div class="card-title">Completed ({{ completed | length }})</div>
-    {% if completed %}
-    <div style="overflow-x:auto;-webkit-overflow-scrolling:touch">
-    <table class="completed-table">
-      <thead>
-        <tr><th>Project</th><th>Customer</th><th>Location</th><th>kW</th><th>Completed</th></tr>
-      </thead>
-      <tbody>
-        {% for i in completed %}
-        <tr>
-          <td data-label="Project" class="cell-primary">{{ i.project.project_code }}</td>
-          <td data-label="Customer">{{ i.project.customer.name }}</td>
-          <td data-label="Location" class="cell-meta">
-            {{ i.project.customer.district or '—' }}
-          </td>
-          <td data-label="kW" class="cell-meta">
-            {{ i.project.inverter_capacity_kw }} / {{ i.project.panel_capacity_kw }} kW
-          </td>
-          <td data-label="Completed">{{ i.completed_date | date_fmt }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    </div>
-    {% else %}
-    <div style="color:var(--hint);font-size:13px;padding:12px 0">None yet.</div>
-    {% endif %}
-  </div>
+  <h5 class="mt-3">Pending / Active Installations</h5>
+  <div class="table-responsive card"><table class="table table-hover align-middle mb-0">
+    <thead class="table-light"><tr><th>MNRE / Project</th><th>Customer</th><th>Phone</th><th>Status</th><th>Technician</th><th>Scheduled</th><th>Age</th><th>Action</th></tr></thead>
+    <tbody>{% for i in pending %}<tr>
+      <td><a href="{{ url_for('installation_detail', installation_id=i.id) }}">{{ i.project.project_code }}</a></td>
+      <td>{{ i.project.customer.name }}</td><td>{{ i.project.customer.phone or '—' }}</td><td>{{ i.status }}</td>
+      <td>{{ i.technician.full_name if i.technician else 'Not assigned' }}</td>
+      <td>{{ i.scheduled_date.strftime('%d-%m-%Y') if i.scheduled_date else '—' }}</td><td>{{ i.days_pending }} days</td>
+      <td>
+        {% if current_user.role == 'admin' %}
+        <form method="POST" action="{{ url_for('assign_installation', installation_id=i.id) }}" class="d-flex gap-1">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <select name="assigned_to" class="form-select form-select-sm" required><option value="">Assign</option>{% for t in technicians %}<option value="{{ t.id }}" {% if i.assigned_to == t.id %}selected{% endif %}>{{ t.full_name }}</option>{% endfor %}</select>
+          <button class="btn btn-sm btn-primary">Save</button>
+        </form>
+        {% else %}<a class="btn btn-sm btn-outline-primary" href="{{ url_for('installation_detail', installation_id=i.id) }}">Open</a>{% endif %}
+      </td>
+    </tr>{% else %}<tr><td colspan="8" class="text-center text-muted py-4">No pending installations.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <h5 class="mt-4">Completed Installations</h5>
+  <div class="table-responsive card"><table class="table table-hover mb-0"><thead class="table-light"><tr><th>Project</th><th>Customer</th><th>Completed Date</th><th>Technician</th><th>Notes</th></tr></thead><tbody>
+  {% for i in completed %}<tr><td>{{ i.project.project_code }}</td><td>{{ i.project.customer.name }}</td><td>{{ i.completed_date.strftime('%d-%m-%Y') if i.completed_date else '—' }}</td><td>{{ i.installer.full_name if i.installer else '—' }}</td><td>{{ i.notes or '—' }}</td></tr>{% else %}<tr><td colspan="5" class="text-center text-muted py-3">No completed installations.</td></tr>{% endfor %}
+  </tbody></table></div>
 </div>
 {% endblock %}
