@@ -2437,9 +2437,14 @@ def _store_work_order(proj, f):
 
     wo = proj.work_order
     old_path = wo.file_path if wo else None
+
     if not wo:
         wo = WorkOrderFile(project_id=proj.id)
         db.session.add(wo)
+
+        # Keep SQLAlchemy's relationship synchronized
+        proj.work_order = wo
+
     wo.file_path     = fpath
     wo.original_name = _clean(os.path.basename(f.filename), 200)
     wo.mime_type     = WORK_ORDER_TYPES[ext]
@@ -5352,7 +5357,7 @@ def new_project():
             ok, msg, _ = _store_work_order(proj, wo_file)
             if ok:
                 log_action(proj.id, 'Signed work order uploaded at project creation',
-                           new_val=proj.work_order.original_name)
+                           new_val=wo_file.filename)
             else:
                 flash(f'Work order not saved: {msg}', 'warning')
 
@@ -5701,8 +5706,8 @@ def edit_project(pid):
                 replacing = proj.work_order is not None
                 ok, msg, old_wo_path = _store_work_order(proj, wo_file)
                 if ok:
-                    log_action(pid, 'Signed work order replaced' if replacing else 'Signed work order uploaded',
-                               new_val=proj.work_order.original_name)
+                    log_action(pid,'Signed work order replaced' if replacing else 'Signed work order uploaded',
+                    new_val=wo_file.filename)
                 else:
                     flash(f'Work order not saved: {msg}', 'warning')
         _save_brands(proj, request.form)
