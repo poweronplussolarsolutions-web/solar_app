@@ -11271,7 +11271,10 @@ def complaints():
     if status_filter:
         query = query.filter(ServiceComplaint.status == status_filter)
     if search:
-        query = query.filter(Project.project_code.ilike(f'%{search}%'))
+        query = query.filter(db.or_(
+            Project.project_code.ilike(f'%{search}%'),
+            ServiceComplaint.utl_complaint_id.ilike(f'%{search}%'),
+    ))
     items = query.order_by(ServiceComplaint.created_at.desc()).limit(500).all()
     return render_template('complaints.html', complaints=items)
 

@@ -35,9 +35,9 @@
 <form method="GET" class="card" style="padding:14px 16px">
   <div class="filter-bar">
     <div class="form-group">
-      <label>MNRE number</label>
-      <input name="q" value="{{ request.args.get('q','') }}" placeholder="Search MNRE number">
-    </div>
+  <label>MNRE / UTL complaint ID</label>
+  <input name="q" value="{{ request.args.get('q','') }}" placeholder="MNRE number or UTL complaint ID">
+</div>
     <div class="form-group">
       <label>Type</label>
       <select name="type">
@@ -70,8 +70,8 @@
       </thead>
       <tbody>
         {% for c in complaints %}
-        <!-- <td><a class="btn btn-sm" href="{{ url_for('complaint_detail', complaint_id=c.id) }}">View</a></td> -->
-          <td class="code-cell">{{ c.project.project_code }}</td>
+<tr class="row-clickable" data-href="{{ url_for('complaint_detail', complaint_id=c.id) }}">
+  <td class="code-cell">{{ c.project.project_code }}</td>
           <td>{{ c.project.customer.name }}</td>
           <td>
             {% if c.handling_type == 'internal' %}<span class="badge badge-Internal">Internal</span>
@@ -84,7 +84,7 @@
           </td>
           <td><span class="badge badge-{{ status_badge(c.status)|trim }}">{{ c.status }}</span></td>
           <td style="white-space:nowrap">{{ c.created_at.strftime('%d-%m-%Y') }}</td>
-          <td><a class="btn btn-sm" href="{{ url_for('complaint_detail', complaint_id=c.id) }}" onclick="event.stopPropagation()">View</a></td>
+          <td><a class="btn btn-sm" href="{{ url_for('complaint_detail', complaint_id=c.id) }}">View</a></td>
         </tr>
         {% else %}
         <tr><td colspan="8" class="empty-row">No complaints found.</td></tr>
