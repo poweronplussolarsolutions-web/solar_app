@@ -208,6 +208,7 @@
 {% block content %}
 
 {% set doc_map = {} %}
+{% set doc_labels = {'CD Payment Receipt': 'CD Payment'} %}
 {% for d in proj.documents %}
   {% if doc_map.update({d.doc_type: d}) %}{% endif %}
 {% endfor %}
@@ -479,7 +480,7 @@
             {% else %}pending{% endif %}">
           </div>
           <div class="doc-name">
-            {{ doc_name }}
+  {{ doc_labels.get(doc_name, doc_name) }}
             {% if doc and doc.notes %}
             <div class="doc-date">{{doc.notes}}</div>
             {% endif %}
