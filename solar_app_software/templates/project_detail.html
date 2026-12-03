@@ -1161,10 +1161,10 @@ function confirmSuggestedCommission(btn) {
 {% endif %}
 {# ══════════ SIGNED WORK ORDER ══════════ #}
 {% set wo = proj.work_order %}
-{% set wo_write = current_user.role in ['admin','office'] or
-     (current_user.role in ['documents','documents_k'] and proj.doc_staff_id == current_user.id) %}
-{% set wo_view = wo_write or current_user.role == 'director' or
+{% set wo_write = current_user.role in ['admin','office','director'] or
+     (current_user.role in ['documents','documents_k'] and proj.doc_staff_id == current_user.id) or
      (current_user.role == 'coordinator' and proj.coordinator_id == current_user.id) %}
+{% set wo_view = wo_write %}
 {% if wo_view %}
 <div class="card" id="work-order">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">

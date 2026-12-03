@@ -492,6 +492,21 @@
     <input type="text" name="maps_url" placeholder="Paste Google Maps share link"/>
   </div>
 </div>
+      {% set wo = proj.work_order %}
+      <div class="form-group full">
+        <label>{% if wo %}Replace signed work order{% else %}Signed work order{% endif %}
+          <span style="color:var(--muted);font-weight:400;font-size:11px">(optional)</span></label>
+        {% if wo and file_exists(wo.file_path) %}
+        <div style="font-size:12px;margin-bottom:6px">
+          Current: <a href="{{ url_for('serve_work_order', pid=proj.id) }}" target="_blank">{{ wo.original_name or 'Work order' }}</a>
+          <span style="color:var(--hint)">· uploaded {{ wo.uploaded_at | date_fmt }}</span>
+        </div>
+        {% elif wo %}
+        <div style="font-size:12px;color:var(--danger);margin-bottom:6px">⚠ File missing on server — please upload it again.</div>
+        {% endif %}
+        <input type="file" name="work_order" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/*"/>
+        <span style="font-size:11px;color:var(--hint);margin-top:3px;display:block">PDF, JPG, PNG or WEBP, up to 10 MB</span>
+      </div>
       <div class="form-group full">
         <label>Notes</label>
         <textarea name="notes" rows="3">{{ proj.notes or '' }}</textarea>

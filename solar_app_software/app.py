@@ -2378,8 +2378,8 @@ WORK_ORDER_DIR = os.environ.get(
 WORK_ORDER_TYPES = {'.pdf': 'application/pdf', '.jpg': 'image/jpeg',
                     '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp'}
 WORK_ORDER_MAX_MB = 10
-WO_WRITE_ROLES = ('admin', 'documents', 'documents_k', 'office')
-WO_VIEW_ROLES  = WO_WRITE_ROLES + ('coordinator', 'director')
+WO_WRITE_ROLES = ('admin', 'documents', 'documents_k', 'office', 'coordinator', 'director')
+WO_VIEW_ROLES  = WO_WRITE_ROLES
 
 
 def _wo_allowed(proj, write=False):
@@ -2401,6 +2401,53 @@ def _remove_file(path):
             pass
 
 
+def _store_work_order(proj, f):
+    """Validate + save a signed work order file and attach it to `proj`.
+    Does NOT commit. Returns (ok, error_message, old_file_path_to_delete_after_commit)."""
+    if not f or not f.filename:
+        return False, 'Please choose a PDF or image file.', None
+
+    ext = os.path.splitext(f.filename)[1].lower()
+    if ext not in WORK_ORDER_TYPES:
+        return False, 'Only PDF, JPG, PNG or WEBP files are allowed.', None
+
+    f.stream.seek(0, os.SEEK_END)
+    size = f.stream.tell()
+    f.stream.seek(0)
+    if size == 0 or size > WORK_ORDER_MAX_MB * 1024 * 1024:
+        return False, f'File must be between 1 byte and {WORK_ORDER_MAX_MB} MB.', None
+
+    if ext == '.pdf':
+        ok = f.stream.read(5) == b'%PDF-'
+        f.stream.seek(0)
+    else:
+        try:
+            from PIL import Image
+            Image.open(f.stream).verify()
+            ok = True
+        except Exception:
+            ok = False
+        f.stream.seek(0)
+    if not ok:
+        return False, 'That file is corrupt or not a real PDF/image.', None
+
+    os.makedirs(WORK_ORDER_DIR, exist_ok=True)
+    fpath = os.path.join(WORK_ORDER_DIR, f'{uuid.uuid4().hex}{ext}')
+    f.save(fpath)
+
+    wo = proj.work_order
+    old_path = wo.file_path if wo else None
+    if not wo:
+        wo = WorkOrderFile(project_id=proj.id)
+        db.session.add(wo)
+    wo.file_path     = fpath
+    wo.original_name = _clean(os.path.basename(f.filename), 200)
+    wo.mime_type     = WORK_ORDER_TYPES[ext]
+    wo.uploaded_by   = current_user.id
+    wo.uploaded_at   = datetime.utcnow()
+    return True, None, old_path
+
+
 @app.route('/projects/<int:pid>/work_order', methods=['POST'])
 @login_required
 @limiter.limit('20 per minute')
@@ -2414,60 +2461,16 @@ def upload_work_order(pid):
         flash('Cancelled projects are locked.', 'danger')
         return redirect(back)
 
-    f = request.files.get('work_order')
-    if not f or not f.filename:
-        flash('Please choose a PDF or image file.', 'danger')
-        return redirect(back)
-
-    ext = os.path.splitext(f.filename)[1].lower()
-    if ext not in WORK_ORDER_TYPES:
-        flash('Only PDF, JPG, PNG or WEBP files are allowed.', 'danger')
-        return redirect(back)
-
-    f.stream.seek(0, os.SEEK_END)
-    size = f.stream.tell()
-    f.stream.seek(0)
-    if size == 0 or size > WORK_ORDER_MAX_MB * 1024 * 1024:
-        flash(f'File must be between 1 byte and {WORK_ORDER_MAX_MB} MB.', 'danger')
-        return redirect(back)
-
-    # Verify the content really matches the extension
-    if ext == '.pdf':
-        ok = f.stream.read(5) == b'%PDF-'
-        f.stream.seek(0)
-    else:
-        try:
-            from PIL import Image
-            Image.open(f.stream).verify()
-            ok = True
-        except Exception:
-            ok = False
-        f.stream.seek(0)
+    replacing = proj.work_order is not None
+    ok, msg, old_path = _store_work_order(proj, request.files.get('work_order'))
     if not ok:
-        flash('That file is corrupt or not a real PDF/image.', 'danger')
+        flash(msg, 'danger')
         return redirect(back)
-
-    os.makedirs(WORK_ORDER_DIR, exist_ok=True)
-    fname = f'{uuid.uuid4().hex}{ext}'          # never trust the user's filename on disk
-    fpath = os.path.join(WORK_ORDER_DIR, fname)
-    f.save(fpath)
-
-    wo = proj.work_order
-    old_path = wo.file_path if wo else None
-    replacing = wo is not None
-    if not wo:
-        wo = WorkOrderFile(project_id=pid)
-        db.session.add(wo)
-    wo.file_path     = fpath
-    wo.original_name = _clean(os.path.basename(f.filename), 200)
-    wo.mime_type     = WORK_ORDER_TYPES[ext]
-    wo.uploaded_by   = current_user.id
-    wo.uploaded_at   = datetime.utcnow()
 
     log_action(pid, 'Signed work order replaced' if replacing else 'Signed work order uploaded',
-               new_val=wo.original_name)
+               new_val=proj.work_order.original_name)
     db.session.commit()
-    _remove_file(old_path)                       # only after the DB commit succeeded
+    _remove_file(old_path)          # only after the DB commit succeeded
     flash('Signed work order saved.', 'success')
     return redirect(back)
 
@@ -5344,6 +5347,14 @@ def new_project():
                 extra_count += 1
         if extra_count:
             log_action(proj.id, f'{extra_count} additional site photo(s) added at project creation')
+        wo_file = request.files.get('work_order')
+        if wo_file and wo_file.filename:
+            ok, msg, _ = _store_work_order(proj, wo_file)
+            if ok:
+                log_action(proj.id, 'Signed work order uploaded at project creation',
+                           new_val=proj.work_order.original_name)
+            else:
+                flash(f'Work order not saved: {msg}', 'warning')
 
         if proj.doc_staff_id:
             create_notification(
@@ -5681,9 +5692,23 @@ def edit_project(pid):
                 extra_count += 1
         if extra_count:
             log_action(pid, f'{extra_count} additional site photo(s) added')
+        old_wo_path = None
+        wo_file = request.files.get('work_order')
+        if wo_file and wo_file.filename:
+            if not _wo_allowed(proj, write=True):
+                flash('You cannot change the work order for this project.', 'danger')
+            else:
+                replacing = proj.work_order is not None
+                ok, msg, old_wo_path = _store_work_order(proj, wo_file)
+                if ok:
+                    log_action(pid, 'Signed work order replaced' if replacing else 'Signed work order uploaded',
+                               new_val=proj.work_order.original_name)
+                else:
+                    flash(f'Work order not saved: {msg}', 'warning')
         _save_brands(proj, request.form)
         log_action(pid, 'Project edited: ' + (', '.join(changes) if changes else 'details updated'))
         db.session.commit()
+        _remove_file(old_wo_path)
         pending = new_amount - float(proj.collected_amount or 0)
         flash(f'Project updated. Outstanding balance: ₹{pending:,.0f}.' if pending > 0
               else 'Project details updated successfully.', 'success')
