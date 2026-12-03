@@ -1,14 +1,198 @@
-{% extends "base.html" %}{% block content %}
-<div class="container-fluid py-3"><div class="d-flex justify-content-between mb-3"><div><h3>Service Complaint</h3><div class="text-muted">MNRE / Project: {{ complaint.project.project_code }}</div></div><a href="{{ url_for('complaints') }}" class="btn btn-outline-secondary">Back</a></div>
-<div class="row g-3"><div class="col-lg-5"><div class="card card-body mb-3"><h5>Customer & Project</h5><p><b>Customer:</b> {{ complaint.project.customer.name }}</p><p><b>Phone:</b> {{ complaint.project.customer.phone or '—' }}</p><p><b>Address:</b> {{ complaint.project.customer.full_address or '—' }}</p><p><b>Category:</b> {{ complaint.complaint_category or '—' }}</p><p><b>Priority:</b> {{ complaint.priority }}</p><p><b>Details:</b><br>{{ complaint.description }}</p><p><b>Type:</b> {{ complaint.handling_type|upper }}</p>{% if complaint.handling_type == 'utl' %}<p><b>UTL Complaint ID:</b> {{ complaint.utl_complaint_id }}</p>{% endif %}<p><b>Status:</b> {{ complaint.status }}</p><p><b>Reported by:</b> {{ complaint.reporter.full_name if complaint.reporter else '—' }}</p></div></div>
-<div class="col-lg-7">
-{% if complaint.handling_type == 'internal' %}
-{% if current_user.role == 'admin' %}<div class="card card-body mb-3"><h5>Assign / Reassign Technician</h5><form method="POST" action="{{ url_for('assign_complaint', complaint_id=complaint.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><div class="input-group"><select name="assigned_to" class="form-select" required><option value="">Select service technician</option>{% for t in technicians %}<option value="{{ t.id }}" {% if complaint.assigned_to == t.id %}selected{% endif %}>{{ t.full_name }}</option>{% endfor %}</select><button class="btn btn-primary">Assign</button></div></form></div>{% endif %}
-<div class="card card-body mb-3"><h5>Technician Visit Update</h5><p><b>Assigned to:</b> {{ complaint.technician.full_name if complaint.technician else 'Not assigned' }}</p><form method="POST" action="{{ url_for('update_complaint', complaint_id=complaint.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><div class="mb-2"><label>Status</label><select name="status" id="internalStatus" class="form-select" required><option value="">Select</option>{% for s in ['Assigned','Scheduled','In Progress','Attended - Resolved','Attended - Not Resolved','Not Attended','Rescheduled'] %}<option value="{{ s }}">{{ s }}</option>{% endfor %}</select></div><div id="scheduledBox" class="mb-2" style="display:none"><label>Scheduled Date</label><input type="date" name="scheduled_date" class="form-control"></div><div id="rescheduleBox" style="display:none"><label>Next Visit Date</label><input type="date" name="next_visit_date" class="form-control mb-2"><label>Reschedule Reason</label><textarea name="reschedule_reason" class="form-control mb-2"></textarea></div><div class="mb-2"><label>Remarks / Reason / Resolution Details</label><textarea name="remarks" class="form-control" rows="3"></textarea></div><button class="btn btn-success">Save Update</button></form></div>
-{% else %}
-<div class="card card-body mb-3"><h5>UTL Follow-up</h5><div class="alert alert-warning">This ticket is handled by UTL. Do not assign our service technician.</div><form method="POST" action="{{ url_for('update_complaint', complaint_id=complaint.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><div class="mb-2"><label>UTL Status</label><select name="status" class="form-select" required>{% for s in ['Registered with UTL','Waiting for UTL Technician','UTL Technician Attended','UTL Rescheduled','UTL Follow-up','UTL Resolved'] %}<option value="{{ s }}" {% if complaint.status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div><div class="mb-2"><label>Follow-up / Resolution Notes</label><textarea name="followup_notes" class="form-control" rows="4">{{ complaint.followup_notes or '' }}</textarea></div><button class="btn btn-success">Update UTL Follow-up</button></form></div>
-{% endif %}
-<div class="card card-body"><h5>History</h5>{% for h in complaint.history %}<div class="border-bottom py-2"><b>{{ h.action }}</b><div class="small text-muted">{{ h.user.full_name if h.user else 'System' }} · {{ h.created_at.strftime('%d-%m-%Y %I:%M %p') }}</div>{% if h.old_status or h.new_status %}<div>{{ h.old_status or 'New' }} → {{ h.new_status or '—' }}</div>{% endif %}{% if h.remarks %}<div>{{ h.remarks }}</div>{% endif %}</div>{% else %}<p class="text-muted">No history yet.</p>{% endfor %}</div>
-</div></div></div>
-<script>const st=document.getElementById('internalStatus');if(st){function showFields(){document.getElementById('scheduledBox').style.display=st.value==='Scheduled'?'block':'none';document.getElementById('rescheduleBox').style.display=st.value==='Rescheduled'?'block':'none';}st.addEventListener('change',showFields);showFields();}</script>
+{% extends "base.html" %}
+{% block title %}Complaint · {{ complaint.project.project_code }}{% endblock %}
+{% block page_title %}Service Complaint{% endblock %}
+{% block topbar_actions %}
+  <a href="{{ url_for('complaints') }}" class="btn btn-sm">← Back</a>
+{% endblock %}
+
+{% macro status_badge(s) -%}
+  {%- if 'Not Attended' in s or 'Not Resolved' in s -%}Delayed
+  {%- elif 'Resolved' in s -%}Completed
+  {%- elif 'Resched' in s -%}OnHold
+  {%- elif 'Progress' in s or 'Attended' in s or 'Scheduled' in s or 'Follow-up' in s -%}InProgress
+  {%- else -%}Created{%- endif -%}
+{%- endmacro %}
+
+{% block head %}
+<style>
+  .detail-grid { display: grid; grid-template-columns: 5fr 7fr; gap: 20px; align-items: start; }
+  @media (max-width: 900px) { .detail-grid { grid-template-columns: 1fr; } }
+  .detail-grid .card { margin-bottom: 20px; }
+  .detail-head { margin-bottom: 18px; }
+  .detail-head .code { font-size: 12px; color: var(--muted); }
+  .info-row {
+    display: flex; justify-content: space-between; gap: 16px;
+    padding: 9px 0; border-bottom: 0.5px solid var(--border); font-size: 13px;
+  }
+  .info-row:last-of-type { border-bottom: none; }
+  .info-row .k { color: var(--muted); flex-shrink: 0; }
+  .info-row .v { text-align: right; word-break: break-word; }
+  .desc-box { background: var(--bg); border-radius: var(--radius); padding: 10px 12px; margin-top: 10px; font-size: 13px; white-space: pre-wrap; }
+  .desc-label { font-size: 11px; color: var(--muted); margin-top: 12px; }
+  .badge-Internal { background: var(--blue-50); color: var(--blue-800); }
+  .badge-UTL { background: var(--amber-50); color: var(--amber-800); }
+  .badge-Priority-Urgent, .badge-Priority-High { background: var(--red-50); color: var(--red-600); }
+  .badge-Priority-Normal { background: var(--gray-50); color: var(--gray-800); }
+  .badge-Priority-Low { background: var(--teal-50); color: var(--teal-800); }
+  .assign-row { display: flex; gap: 8px; }
+  .assign-row select { flex: 1; }
+  .assigned-line { font-size: 13px; margin-bottom: 14px; color: var(--muted); }
+  .assigned-line b { color: var(--text); font-weight: 500; }
+  textarea { resize: vertical; }
+  .hist-item { position: relative; padding: 0 0 16px 18px; border-left: 1.5px solid var(--border); margin-left: 4px; }
+  .hist-item:last-child { padding-bottom: 0; border-left-color: transparent; }
+  .hist-item::before {
+    content: ''; position: absolute; left: -5px; top: 5px; width: 8px; height: 8px;
+    border-radius: 50%; background: var(--amber-100); border: 1.5px solid var(--surface);
+  }
+  .hist-action { font-size: 13px; font-weight: 500; }
+  .hist-meta { font-size: 11px; color: var(--hint); }
+  .hist-change { font-size: 12px; margin-top: 3px; color: var(--muted); }
+  .hist-remarks { font-size: 13px; margin-top: 3px; }
+  .empty-note { font-size: 13px; color: var(--hint); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="detail-head">
+  <div class="code">MNRE / Project</div>
+  <div style="font-size:18px;font-weight:500">{{ complaint.project.project_code }}</div>
+</div>
+
+<div class="detail-grid">
+
+  <!-- LEFT: customer & project -->
+  <div>
+    <div class="card">
+      <div class="card-title">Customer &amp; project</div>
+      <div class="info-row"><span class="k">Customer</span><span class="v">{{ complaint.project.customer.name }}</span></div>
+      <div class="info-row"><span class="k">Phone</span><span class="v">{{ complaint.project.customer.phone or '—' }}</span></div>
+      <div class="info-row"><span class="k">Address</span><span class="v">{{ complaint.project.customer.full_address or '—' }}</span></div>
+      <div class="info-row"><span class="k">Category</span><span class="v">{{ complaint.complaint_category or '—' }}</span></div>
+      <div class="info-row"><span class="k">Priority</span><span class="v"><span class="badge badge-Priority-{{ complaint.priority }}">{{ complaint.priority }}</span></span></div>
+      <div class="info-row"><span class="k">Type</span><span class="v"><span class="badge {{ 'badge-Internal' if complaint.handling_type == 'internal' else 'badge-UTL' }}">{{ complaint.handling_type|upper }}</span></span></div>
+      {% if complaint.handling_type == 'utl' %}
+      <div class="info-row"><span class="k">UTL complaint ID</span><span class="v">{{ complaint.utl_complaint_id }}</span></div>
+      {% endif %}
+      <div class="info-row"><span class="k">Status</span><span class="v"><span class="badge badge-{{ status_badge(complaint.status)|trim }}">{{ complaint.status }}</span></span></div>
+      <div class="info-row"><span class="k">Reported by</span><span class="v">{{ complaint.reporter.full_name if complaint.reporter else '—' }}</span></div>
+
+      <div class="desc-label">Details</div>
+      <div class="desc-box">{{ complaint.description }}</div>
+    </div>
+  </div>
+
+  <!-- RIGHT: actions + history -->
+  <div>
+    {% if complaint.handling_type == 'internal' %}
+
+      {% if current_user.role == 'admin' %}
+      <div class="card">
+        <div class="card-title">Assign / reassign technician</div>
+        <form method="POST" action="{{ url_for('assign_complaint', complaint_id=complaint.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="assign-row">
+            <select name="assigned_to" required>
+              <option value="">Select service technician</option>
+              {% for t in technicians %}
+              <option value="{{ t.id }}" {% if complaint.assigned_to == t.id %}selected{% endif %}>{{ t.full_name }}</option>
+              {% endfor %}
+            </select>
+            <button type="submit" class="btn btn-primary">Assign</button>
+          </div>
+        </form>
+      </div>
+      {% endif %}
+
+      <div class="card">
+        <div class="card-title">Technician visit update</div>
+        <div class="assigned-line">Assigned to: <b>{{ complaint.technician.full_name if complaint.technician else 'Not assigned' }}</b></div>
+        <form method="POST" action="{{ url_for('update_complaint', complaint_id=complaint.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="form-group">
+            <label>Status</label>
+            <select name="status" id="internalStatus" required>
+              <option value="">Select</option>
+              {% for s in ['Assigned','Scheduled','In Progress','Attended - Resolved','Attended - Not Resolved','Not Attended','Rescheduled'] %}
+              <option value="{{ s }}">{{ s }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div id="scheduledBox" class="form-group" style="display:none">
+            <label>Scheduled date</label>
+            <input type="date" name="scheduled_date">
+          </div>
+          <div id="rescheduleBox" style="display:none">
+            <div class="form-group">
+              <label>Next visit date</label>
+              <input type="date" name="next_visit_date">
+            </div>
+            <div class="form-group">
+              <label>Reschedule reason</label>
+              <textarea name="reschedule_reason" rows="2"></textarea>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Remarks / reason / resolution details</label>
+            <textarea name="remarks" rows="3"></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary">Save update</button>
+        </form>
+      </div>
+
+    {% else %}
+
+      <div class="card">
+        <div class="card-title">UTL follow-up</div>
+        <div class="alert alert-info">This ticket is handled by UTL. Do not assign our service technician.</div>
+        <form method="POST" action="{{ url_for('update_complaint', complaint_id=complaint.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="form-group">
+            <label>UTL status</label>
+            <select name="status" required>
+              {% for s in ['Registered with UTL','Waiting for UTL Technician','UTL Technician Attended','UTL Rescheduled','UTL Follow-up','UTL Resolved'] %}
+              <option value="{{ s }}" {% if complaint.status == s %}selected{% endif %}>{{ s }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Follow-up / resolution notes</label>
+            <textarea name="followup_notes" rows="4">{{ complaint.followup_notes or '' }}</textarea>
+          </div>
+          <button type="submit" class="btn btn-primary">Update UTL follow-up</button>
+        </form>
+      </div>
+
+    {% endif %}
+
+    <div class="card">
+      <div class="card-title">History</div>
+      {% for h in complaint.history %}
+      <div class="hist-item">
+        <div class="hist-action">{{ h.action }}</div>
+        <div class="hist-meta">{{ h.user.full_name if h.user else 'System' }} · {{ h.created_at.strftime('%d-%m-%Y %I:%M %p') }}</div>
+        {% if h.old_status or h.new_status %}
+        <div class="hist-change">{{ h.old_status or 'New' }} → {{ h.new_status or '—' }}</div>
+        {% endif %}
+        {% if h.remarks %}<div class="hist-remarks">{{ h.remarks }}</div>{% endif %}
+      </div>
+      {% else %}
+      <div class="empty-note">No history yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var st = document.getElementById('internalStatus');
+  if (!st) return;
+  function showFields() {
+    document.getElementById('scheduledBox').style.display  = st.value === 'Scheduled'   ? 'flex'  : 'none';
+    document.getElementById('rescheduleBox').style.display = st.value === 'Rescheduled' ? 'block' : 'none';
+  }
+  st.addEventListener('change', showFields);
+  showFields();
+})();
+</script>
 {% endblock %}

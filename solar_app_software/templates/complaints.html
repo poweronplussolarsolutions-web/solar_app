@@ -1,8 +1,104 @@
-{% extends "base.html" %}{% block content %}
-<div class="container-fluid py-3">
- <div class="d-flex justify-content-between align-items-center mb-3"><div><h3>Service Complaints</h3><p class="text-muted mb-0">Internal technician and UTL complaint tracking</p></div>{% if current_user.role in ['admin','onsite'] %}<a class="btn btn-primary" href="{{ url_for('register_complaint') }}">+ Register Complaint</a>{% endif %}</div>
- <form method="GET" class="row g-2 mb-3"><div class="col-md-3"><input name="q" value="{{ request.args.get('q','') }}" class="form-control" placeholder="Search MNRE number"></div><div class="col-md-3"><select name="type" class="form-select"><option value="">All types</option><option value="internal">Internal</option><option value="utl">UTL</option></select></div><div class="col-md-3"><input name="status" value="{{ request.args.get('status','') }}" class="form-control" placeholder="Exact status"></div><div class="col-md-2"><button class="btn btn-outline-primary">Filter</button></div></form>
- <div class="card table-responsive"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>MNRE / Project</th><th>Customer</th><th>Type</th><th>UTL Complaint ID</th><th>Assigned Staff</th><th>Status</th><th>Date</th><th></th></tr></thead><tbody>
- {% for c in complaints %}<tr><td>{{ c.project.project_code }}</td><td>{{ c.project.customer.name }}</td><td>{% if c.handling_type == 'internal' %}<span class="badge bg-primary">Internal</span>{% else %}<span class="badge bg-warning text-dark">UTL</span>{% endif %}</td><td>{{ c.utl_complaint_id or '—' }}</td><td>{% if c.handling_type == 'utl' %}UTL Technician{% else %}{{ c.technician.full_name if c.technician else 'Not assigned' }}{% endif %}</td><td>{{ c.status }}</td><td>{{ c.created_at.strftime('%d-%m-%Y') }}</td><td><a class="btn btn-sm btn-outline-primary" href="{{ url_for('complaint_detail', complaint_id=c.id) }}">View</a></td></tr>{% else %}<tr><td colspan="8" class="text-center text-muted py-4">No complaints found.</td></tr>{% endfor %}
- </tbody></table></div>
-</div>{% endblock %}
+{% extends "base.html" %}
+{% block title %}Service Complaints{% endblock %}
+{% block page_title %}Service Complaints{% endblock %}
+{% block topbar_actions %}
+  {% if current_user.role in ['admin','onsite'] %}
+  <a class="btn btn-primary btn-sm" href="{{ url_for('register_complaint') }}">+ Register complaint</a>
+  {% endif %}
+{% endblock %}
+
+{% macro status_badge(s) -%}
+  {%- if 'Not Attended' in s or 'Not Resolved' in s -%}Delayed
+  {%- elif 'Resolved' in s -%}Completed
+  {%- elif 'Resched' in s -%}OnHold
+  {%- elif 'Progress' in s or 'Attended' in s or 'Scheduled' in s or 'Follow-up' in s -%}InProgress
+  {%- else -%}Created{%- endif -%}
+{%- endmacro %}
+
+{% block head %}
+<style>
+  .filter-bar { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 10px; align-items: end; }
+  @media (max-width: 768px) { .filter-bar { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 480px) { .filter-bar { grid-template-columns: 1fr; } }
+  .filter-bar .form-group { margin-bottom: 0; }
+  .badge-Internal { background: var(--blue-50); color: var(--blue-800); }
+  .badge-UTL { background: var(--amber-50); color: var(--amber-800); }
+  .page-sub { font-size: 13px; color: var(--muted); margin-bottom: 16px; }
+  .code-cell { font-weight: 500; }
+  .empty-row { text-align: center; color: var(--hint); padding: 28px 14px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-sub">Internal technician and UTL complaint tracking</div>
+
+<form method="GET" class="card" style="padding:14px 16px">
+  <div class="filter-bar">
+    <div class="form-group">
+      <label>MNRE number</label>
+      <input name="q" value="{{ request.args.get('q','') }}" placeholder="Search MNRE number">
+    </div>
+    <div class="form-group">
+      <label>Type</label>
+      <select name="type">
+        <option value="">All types</option>
+        <option value="internal" {% if request.args.get('type') == 'internal' %}selected{% endif %}>Internal</option>
+        <option value="utl" {% if request.args.get('type') == 'utl' %}selected{% endif %}>UTL</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>Status</label>
+      <input name="status" value="{{ request.args.get('status','') }}" placeholder="Exact status">
+    </div>
+    <div class="btn-row">
+      <button type="submit" class="btn btn-primary">Filter</button>
+      {% if request.args.get('q') or request.args.get('type') or request.args.get('status') %}
+      <a href="{{ url_for('complaints') }}" class="btn">Clear</a>
+      {% endif %}
+    </div>
+  </div>
+</form>
+
+<div class="card" style="padding:8px 10px">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>MNRE / Project</th><th>Customer</th><th>Type</th><th>UTL complaint ID</th>
+          <th>Assigned staff</th><th>Status</th><th>Date</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in complaints %}
+        <td><a class="btn btn-sm" href="{{ url_for('complaint_detail', complaint_id=c.id) }}">View</a></td>
+          <td class="code-cell">{{ c.project.project_code }}</td>
+          <td>{{ c.project.customer.name }}</td>
+          <td>
+            {% if c.handling_type == 'internal' %}<span class="badge badge-Internal">Internal</span>
+            {% else %}<span class="badge badge-UTL">UTL</span>{% endif %}
+          </td>
+          <td>{{ c.utl_complaint_id or '—' }}</td>
+          <td>
+            {% if c.handling_type == 'utl' %}UTL technician
+            {% else %}{{ c.technician.full_name if c.technician else 'Not assigned' }}{% endif %}
+          </td>
+          <td><span class="badge badge-{{ status_badge(c.status)|trim }}">{{ c.status }}</span></td>
+          <td style="white-space:nowrap">{{ c.created_at.strftime('%d-%m-%Y') }}</td>
+          <td><a class="btn btn-sm" href="{{ url_for('complaint_detail', complaint_id=c.id) }}" onclick="event.stopPropagation()">View</a></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="empty-row">No complaints found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+<script>
+  document.querySelectorAll('tr[data-href]').forEach(function (tr) {
+    tr.addEventListener('click', function (e) {
+      if (e.target.closest('a, button')) return;   // let the View button work normally
+      window.location = tr.dataset.href;
+    });
+  });
+</script>
+{% endblock %}

@@ -1,12 +1,109 @@
-{% extends "base.html" %}{% block content %}
-<div class="container py-3" style="max-width:850px"><h3 class="mb-3">Register Service Complaint</h3><form method="POST" class="card card-body shadow-sm">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-<div class="mb-3"><label class="form-label">MNRE / Project Number *</label><input name="project_code" class="form-control" required></div>
-<div class="mb-3"><label class="form-label">Handling Type *</label><div class="d-flex gap-4"><label><input type="radio" name="handling_type" value="internal" checked onchange="toggleUTL()"> Our Staff Attends</label><label><input type="radio" name="handling_type" value="utl" onchange="toggleUTL()"> UTL Technician Attends</label></div></div>
-<div id="utlFields" style="display:none"><div class="alert alert-warning">Enter the external complaint ID provided by UTL. No internal technician will be assigned.</div><div class="mb-3"><label class="form-label">UTL Complaint ID *</label><input name="utl_complaint_id" id="utlId" class="form-control"></div><div class="mb-3"><label class="form-label">UTL Registration Date</label><input type="date" name="external_registered_date" class="form-control"></div></div>
-<div class="mb-3"><label class="form-label">Category</label><select name="complaint_category" class="form-select"><option value="">Select</option><option>Inverter Issue</option><option>Solar Panel Issue</option><option>Generation Low</option><option>Monitoring Issue</option><option>Electrical Issue</option><option>Battery Issue</option><option>Other</option></select></div>
-<div class="mb-3"><label class="form-label">Priority</label><select name="priority" class="form-select"><option>Normal</option><option>Low</option><option>High</option><option>Urgent</option></select></div>
-<div class="mb-3"><label class="form-label">Complaint Details *</label><textarea name="description" rows="4" class="form-control" required></textarea></div>
-<button class="btn btn-primary">Register Complaint</button></form></div>
-<script>function toggleUTL(){const v=document.querySelector('input[name="handling_type"]:checked').value;document.getElementById('utlFields').style.display=v==='utl'?'block':'none';document.getElementById('utlId').required=v==='utl';}toggleUTL();</script>
+{% extends "base.html" %}
+{% block title %}Register Complaint{% endblock %}
+{% block page_title %}Register Complaint{% endblock %}
+{% block topbar_actions %}
+  <a href="{{ url_for('complaints') }}" class="btn btn-sm">← Back</a>
+{% endblock %}
+
+{% block head %}
+<style>
+  .form-card { max-width: 820px; }
+  input[type="radio"] { width: auto; padding: 0; accent-color: var(--amber-600); }
+  .type-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 500px) { .type-options { grid-template-columns: 1fr; } }
+  .type-option {
+    display: flex; align-items: center; gap: 10px; margin: 0;
+    padding: 10px 14px; border: 0.5px solid var(--border);
+    border-radius: var(--radius); background: var(--surface);
+    font-size: 13px; color: var(--text); cursor: pointer;
+    transition: background .1s, border-color .1s;
+  }
+  .type-option:hover { background: var(--bg); }
+  .type-option.selected { background: var(--amber-50); border-color: var(--amber-100); color: var(--amber-800); font-weight: 500; }
+  .field-hint { font-size: 11px; color: var(--hint); margin-top: 4px; }
+  .form-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+  textarea { resize: vertical; min-height: 100px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<form method="POST" class="card form-card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="card-title">Complaint details</div>
+
+  <div class="form-grid">
+    <div class="form-group full">
+      <label>MNRE / Project number *</label>
+      <input name="project_code" required placeholder="e.g. MNRE-0123">
+    </div>
+
+    <div class="form-group full">
+      <label>Handling type *</label>
+      <div class="type-options">
+        <label class="type-option selected">
+          <input type="radio" name="handling_type" value="internal" checked> Our staff attends
+        </label>
+        <label class="type-option">
+          <input type="radio" name="handling_type" value="utl"> UTL technician attends
+        </label>
+      </div>
+    </div>
+
+    <div id="utlFields" class="full" style="display:none; grid-column:1/-1">
+      <div class="alert alert-info">Enter the external complaint ID provided by UTL. No internal technician will be assigned.</div>
+      <div class="form-grid">
+        <div class="form-group">
+          <label>UTL complaint ID *</label>
+          <input name="utl_complaint_id" id="utlId">
+        </div>
+        <div class="form-group">
+          <label>UTL registration date</label>
+          <input type="date" name="external_registered_date">
+        </div>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label>Category</label>
+      <select name="complaint_category">
+        <option value="">Select</option>
+        {% for c in ['Inverter Issue','Solar Panel Issue','Generation Low','Monitoring Issue','Electrical Issue','Battery Issue','Other'] %}
+        <option>{{ c }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label>Priority</label>
+      <select name="priority">
+        {% for p in ['Normal','Low','High','Urgent'] %}<option>{{ p }}</option>{% endfor %}
+      </select>
+    </div>
+
+    <div class="form-group full">
+      <label>Complaint details *</label>
+      <textarea name="description" rows="4" required placeholder="Describe the issue reported by the customer"></textarea>
+    </div>
+  </div>
+
+  <div class="form-actions">
+    <a href="{{ url_for('complaints') }}" class="btn">Cancel</a>
+    <button type="submit" class="btn btn-primary">Register complaint</button>
+  </div>
+</form>
+
+<script>
+  function toggleUTL() {
+    var v = document.querySelector('input[name="handling_type"]:checked').value;
+    document.getElementById('utlFields').style.display = v === 'utl' ? 'block' : 'none';
+    document.getElementById('utlId').required = (v === 'utl');
+    document.querySelectorAll('.type-option').forEach(function (o) {
+      o.classList.toggle('selected', o.querySelector('input').checked);
+    });
+  }
+  document.querySelectorAll('input[name="handling_type"]').forEach(function (r) {
+    r.addEventListener('change', toggleUTL);
+  });
+  toggleUTL();
+</script>
 {% endblock %}
