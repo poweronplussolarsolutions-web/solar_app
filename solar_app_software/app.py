@@ -1705,6 +1705,22 @@ class ProjectSitePhoto(db.Model):
     uploaded_at = db.Column(db.DateTime, default=datetime.utcnow)
     project     = db.relationship('Project', backref='site_photos')
     uploader    = db.relationship('User', foreign_keys=[uploaded_by])
+class WorkOrderFile(db.Model):
+    __tablename__ = 'work_order_files'
+    id            = db.Column(db.Integer, primary_key=True)
+    project_id    = db.Column(db.Integer, db.ForeignKey('projects.id'), unique=True, nullable=False)
+    file_path     = db.Column(db.String(255), nullable=False)
+    original_name = db.Column(db.String(200), nullable=True)
+    mime_type     = db.Column(db.String(50), nullable=False)
+    uploaded_by   = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    uploaded_at   = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at    = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    project       = db.relationship('Project', backref=db.backref('work_order', uselist=False))
+    uploader      = db.relationship('User', foreign_keys=[uploaded_by])
+
+    @property
+    def is_image(self):
+        return (self.mime_type or '').startswith('image/')
 class GeocodeCache(db.Model):
     __tablename__ = 'geocode_cache'
     id         = db.Column(db.Integer, primary_key=True)
@@ -2357,6 +2373,137 @@ def delete_site_photo(pid):
     else:
         flash('No site photo to remove.', 'warning')
     return redirect(request.referrer or url_for('project_detail', pid=pid))
+WORK_ORDER_DIR = os.environ.get(
+    'WORK_ORDER_DIR', os.path.join(BASE_DIR, 'private_uploads', 'work_orders'))
+WORK_ORDER_TYPES = {'.pdf': 'application/pdf', '.jpg': 'image/jpeg',
+                    '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp'}
+WORK_ORDER_MAX_MB = 10
+WO_WRITE_ROLES = ('admin', 'documents', 'documents_k', 'office')
+WO_VIEW_ROLES  = WO_WRITE_ROLES + ('coordinator', 'director')
+
+
+def _wo_allowed(proj, write=False):
+    roles = WO_WRITE_ROLES if write else WO_VIEW_ROLES
+    if current_user.role not in roles:
+        return False
+    if current_user.role in ('documents', 'documents_k') and proj.doc_staff_id != current_user.id:
+        return False
+    if current_user.role == 'coordinator' and proj.coordinator_id != current_user.id:
+        return False
+    return True
+
+
+def _remove_file(path):
+    if path and os.path.isfile(path):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+@app.route('/projects/<int:pid>/work_order', methods=['POST'])
+@login_required
+@limiter.limit('20 per minute')
+def upload_work_order(pid):
+    proj = Project.query.get_or_404(pid)
+    back = url_for('project_detail', pid=pid) + '#work-order'
+    if not _wo_allowed(proj, write=True):
+        flash('You cannot change the work order for this project.', 'danger')
+        return redirect(back)
+    if proj.status == 'Cancelled' and current_user.role != 'admin':
+        flash('Cancelled projects are locked.', 'danger')
+        return redirect(back)
+
+    f = request.files.get('work_order')
+    if not f or not f.filename:
+        flash('Please choose a PDF or image file.', 'danger')
+        return redirect(back)
+
+    ext = os.path.splitext(f.filename)[1].lower()
+    if ext not in WORK_ORDER_TYPES:
+        flash('Only PDF, JPG, PNG or WEBP files are allowed.', 'danger')
+        return redirect(back)
+
+    f.stream.seek(0, os.SEEK_END)
+    size = f.stream.tell()
+    f.stream.seek(0)
+    if size == 0 or size > WORK_ORDER_MAX_MB * 1024 * 1024:
+        flash(f'File must be between 1 byte and {WORK_ORDER_MAX_MB} MB.', 'danger')
+        return redirect(back)
+
+    # Verify the content really matches the extension
+    if ext == '.pdf':
+        ok = f.stream.read(5) == b'%PDF-'
+        f.stream.seek(0)
+    else:
+        try:
+            from PIL import Image
+            Image.open(f.stream).verify()
+            ok = True
+        except Exception:
+            ok = False
+        f.stream.seek(0)
+    if not ok:
+        flash('That file is corrupt or not a real PDF/image.', 'danger')
+        return redirect(back)
+
+    os.makedirs(WORK_ORDER_DIR, exist_ok=True)
+    fname = f'{uuid.uuid4().hex}{ext}'          # never trust the user's filename on disk
+    fpath = os.path.join(WORK_ORDER_DIR, fname)
+    f.save(fpath)
+
+    wo = proj.work_order
+    old_path = wo.file_path if wo else None
+    replacing = wo is not None
+    if not wo:
+        wo = WorkOrderFile(project_id=pid)
+        db.session.add(wo)
+    wo.file_path     = fpath
+    wo.original_name = _clean(os.path.basename(f.filename), 200)
+    wo.mime_type     = WORK_ORDER_TYPES[ext]
+    wo.uploaded_by   = current_user.id
+    wo.uploaded_at   = datetime.utcnow()
+
+    log_action(pid, 'Signed work order replaced' if replacing else 'Signed work order uploaded',
+               new_val=wo.original_name)
+    db.session.commit()
+    _remove_file(old_path)                       # only after the DB commit succeeded
+    flash('Signed work order saved.', 'success')
+    return redirect(back)
+
+
+@app.route('/projects/<int:pid>/work_order/file')
+@login_required
+def serve_work_order(pid):
+    proj = Project.query.get_or_404(pid)
+    wo = proj.work_order
+    if not _wo_allowed(proj) or not wo or not os.path.isfile(wo.file_path):
+        abort(404)
+    ext = os.path.splitext(wo.file_path)[1]
+    return send_file(wo.file_path, mimetype=wo.mime_type,
+                     as_attachment=request.args.get('download') == '1',
+                     download_name=f'WorkOrder_{proj.project_code}{ext}')
+
+
+@app.route('/projects/<int:pid>/work_order/delete', methods=['POST'])
+@login_required
+def delete_work_order(pid):
+    proj = Project.query.get_or_404(pid)
+    back = url_for('project_detail', pid=pid) + '#work-order'
+    if not _wo_allowed(proj, write=True):
+        flash('You cannot change the work order for this project.', 'danger')
+        return redirect(back)
+    wo = proj.work_order
+    if not wo:
+        flash('No work order to delete.', 'warning')
+        return redirect(back)
+    path = wo.file_path
+    db.session.delete(wo)
+    log_action(pid, 'Signed work order deleted')
+    db.session.commit()
+    _remove_file(path)
+    flash('Signed work order deleted.', 'warning')
+    return redirect(back)
 @app.route('/service_map')
 @login_required
 @roles_required('admin', 'onsite', 'coordinator', 'director','service')

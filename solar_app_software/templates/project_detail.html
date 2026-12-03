@@ -1159,6 +1159,77 @@ function confirmSuggestedCommission(btn) {
   </div>
 </div>
 {% endif %}
+{# ══════════ SIGNED WORK ORDER ══════════ #}
+{% set wo = proj.work_order %}
+{% set wo_write = current_user.role in ['admin','office'] or
+     (current_user.role in ['documents','documents_k'] and proj.doc_staff_id == current_user.id) %}
+{% set wo_view = wo_write or current_user.role == 'director' or
+     (current_user.role == 'coordinator' and proj.coordinator_id == current_user.id) %}
+{% if wo_view %}
+<div class="card" id="work-order">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+    <div class="card-title" style="margin:0">Signed work order</div>
+    {% if wo_write %}
+    <button type="button" class="btn btn-sm" onclick="togglePanel('woForm')">
+      {% if wo %}✏ Replace{% else %}＋ Upload{% endif %}
+    </button>
+    {% endif %}
+  </div>
+
+  {% if wo and file_exists(wo.file_path) %}
+  <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+    {% if wo.is_image %}
+    <a href="{{ url_for('serve_work_order', pid=proj.id) }}" target="_blank">
+      <img src="{{ url_for('serve_work_order', pid=proj.id) }}" alt="Signed work order"
+           style="width:120px;height:160px;object-fit:cover;border-radius:var(--radius);border:0.5px solid var(--border)"/>
+    </a>
+    {% else %}
+    <div style="width:120px;height:160px;display:flex;align-items:center;justify-content:center;
+                border:0.5px solid var(--border);border-radius:var(--radius);background:var(--bg);
+                font-size:13px;font-weight:600;color:var(--muted)">PDF</div>
+    {% endif %}
+    <div style="font-size:13px">
+      <div style="font-weight:500">{{ wo.original_name or 'Work order' }}</div>
+      <div style="font-size:11px;color:var(--hint);margin-top:4px">
+        Uploaded {{ wo.uploaded_at | date_fmt }}{% if wo.uploader %} by {{ wo.uploader.full_name }}{% endif %}
+      </div>
+      <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
+        <a href="{{ url_for('serve_work_order', pid=proj.id) }}" target="_blank" class="btn btn-sm btn-primary">View</a>
+        <a href="{{ url_for('serve_work_order', pid=proj.id, download=1) }}" class="btn btn-sm">⬇ Download</a>
+        {% if wo_write %}
+        <form method="POST" action="{{ url_for('delete_work_order', pid=proj.id) }}"
+              onsubmit="return confirm('Delete the signed work order?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  {% elif wo %}
+  <div style="font-size:12px;color:var(--danger)">⚠ File missing on server — please upload it again.</div>
+  {% else %}
+  <div style="color:var(--hint);font-size:13px">No signed work order uploaded yet.</div>
+  {% endif %}
+
+  {% if wo_write %}
+  <div id="woForm" style="display:none;margin-top:14px;border-top:0.5px solid var(--border);padding-top:14px">
+    <form method="POST" action="{{ url_for('upload_work_order', pid=proj.id) }}" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-group">
+        <label>{% if wo %}New file (replaces the current one){% else %}File{% endif %}</label>
+        <input type="file" name="work_order" required accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/*"/>
+        <span style="font-size:11px;color:var(--hint);margin-top:3px;display:block">PDF, JPG, PNG or WEBP, up to 10 MB</span>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button type="submit" class="btn btn-primary btn-sm">Save</button>
+        <button type="button" class="btn btn-sm" onclick="togglePanel('woForm')">Cancel</button>
+      </div>
+    </form>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
 {% set open_excesses = proj.payment_excesses | selectattr('status','eq','Pending') | list %}
 {% if proj.work_category != 'Outside' and proj.payment_excesses %}
 <div class="card" style="margin-bottom:16px;
