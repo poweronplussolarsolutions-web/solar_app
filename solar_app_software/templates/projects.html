@@ -15,6 +15,9 @@
        style="flex:1;min-width:160px;max-width:280px"/>
     <input name="consumer_no" value="{{ consumer_search }}" placeholder="Search consumer no…"
        style="flex:1;min-width:160px;max-width:220px"/>
+    <input name="phone" value="{{ phone_search }}" placeholder="Search phone number…"
+       inputmode="numeric"
+       style="flex:1;min-width:160px;max-width:200px"/>
     <select name="status" style="flex:1;min-width:140px;max-width:180px">
       <option value="">All statuses</option>
       {% for s in ['Created','InProgress','Completed','Delayed','Closed','OnHold','Cancelled'] %}
@@ -50,6 +53,7 @@
       {% if status_filter %} — {{ status_filter }}{% endif %}
       {% if search %} matching "{{ search }}"{% endif %}
       {% if consumer_search %} — consumer no. "{{ consumer_search }}"{% endif %}
+      {% if phone_search %} — phone "{{ phone_search }}"{% endif %}
     </div>
   </div>
   {% if projects %}
@@ -164,7 +168,7 @@
   </div>
   <div style="display:flex;gap:4px;align-items:center">
     {% if pagination.has_prev %}
-    <a href="{{ url_for('projects', page=pagination.prev_num, status=status_filter, q=search, consumer_no=consumer_search, view=('all' if view_all else none)) }}"
+    <a href="{{ url_for('projects', page=pagination.prev_num, status=status_filter, q=search, consumer_no=consumer_search,phone=phone_search, view=('all' if view_all else none)) }}"
        class="btn btn-sm">← Prev</a>
     {% endif %}
 
@@ -181,7 +185,7 @@
     {% endfor %}
 
     {% if pagination.has_next %}
-    <a href="{{ url_for('projects', page=pagination.next_num, status=status_filter, q=search, consumer_no=consumer_search, view=('all' if view_all else none)) }}"
+    <a href="{{ url_for('projects', page=pagination.next_num, status=status_filter, q=search, consumer_no=consumer_search,phone=phone_search, view=('all' if view_all else none)) }}"
        class="btn btn-sm">Next →</a>
     {% endif %}
   </div>

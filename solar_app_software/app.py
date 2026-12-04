@@ -5089,6 +5089,7 @@ def projects():
     status_filter   = request.args.get('status', '')
     search          = _clean(request.args.get('q', ''), 100)
     consumer_search = _clean(request.args.get('consumer_no', ''), 50)
+    phone_search    = _clean(request.args.get('phone', ''), 20)
     view_all        = request.args.get('view') == 'all'
     page            = request.args.get('page', 1, type=int)
     q = (Project.query
@@ -5110,6 +5111,15 @@ def projects():
         )
     if consumer_search:
         q = q.filter(ConnectionDetails.consumer_number.ilike(f'%{consumer_search}%'))
+    if phone_search:
+        digits = re.sub(r'\D', '', phone_search)
+        if len(digits) > 10:                      # handles +91 / 0 prefixes
+            digits = _clean_phone(phone_search)
+        if digits:
+            q = q.filter(db.or_(
+            Customer.phone.like(f'%{digits}%'),
+            Customer.alt_phone.like(f'%{digits}%'),
+        ))
     if current_user.role == 'admin':
         q = q.order_by(Project.updated_at.desc())
     else:
@@ -5135,7 +5145,7 @@ def projects():
     pending_excess_ids = pending_pay_excess_ids | pending_bank_excess_ids
     return render_template('projects.html', projects=pagination.items, pagination=pagination,
                        status_filter=status_filter, search=search,
-                       consumer_search=consumer_search,
+                       consumer_search=consumer_search,phone_search=phone_search,
                        pending_excess_ids=pending_excess_ids,
                        view_all=view_all)
 from sqlalchemy.exc import IntegrityError
