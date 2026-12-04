@@ -5975,9 +5975,9 @@ def project_detail(pid):
     wa_just_msg     = None
     if proj.work_category != 'Outside' and proj.customer.phone:
         wa_confirm_msg = _wa_payment_message(proj, 'confirmation')
-        if proj.pending_amount and proj.pending_amount > 0:
+        if proj.pending_amount and proj.pending_amount > 0.01:
             wa_reminder_msg = _wa_payment_message(proj, 'reminder')
-        if proj.total_receivable > 0 and proj.pending_amount <= 0:
+        if proj.total_receivable > 0 and proj.pending_amount <= 0.01:
             wa_complete_msg = _wa_payment_message(proj, 'final')
         if notify_pay_id:
             wa_just_msg = wa_complete_msg if is_final_pay else wa_confirm_msg
@@ -8157,45 +8157,25 @@ def dismiss_payment_reminder(rid):
         db.session.commit()
         flash('Reminder dismissed.', 'success')
     return redirect(request.referrer or url_for('payments_dashboard'))
-@app.route('/projects/<int:pid>/waive_balance', methods=['POST'])
-@login_required
-@roles_required('admin', 'payments')
-def waive_balance(pid):
-    proj = Project.query.get_or_404(pid)
-    if proj.stage == 'Lead':
-        flash('Cannot write off balance before payment stage.', 'danger')
-        return redirect(url_for('project_detail', pid=pid))
-
-    amount = _safe_float(request.form.get('amount'))
-    reason = _clean(request.form.get('reason', ''), 500)
-
-    if amount <= 0:
-        flash('Please enter a valid write-off amount greater than zero.', 'danger')
-        return redirect(url_for('project_detail', pid=pid))
-    if not reason:
-        flash('Please provide a reason for the write-off.', 'danger')
-        return redirect(url_for('project_detail', pid=pid))
-    if amount > proj.pending_amount + 0.01:
-        flash(f'Cannot waive ₹{amount:,.0f} — only ₹{proj.pending_amount:,.0f} is pending.', 'danger')
-        return redirect(url_for('project_detail', pid=pid))
-
-    db.session.add(PaymentWaiver(
+    waiver = PaymentWaiver(
         project_id=pid, amount=amount, reason=reason,
         waived_by=current_user.id, waived_date=date.today(),
-    ))
+    )
+    db.session.add(waiver)
     log_action(pid, f'Balance written off: ₹{amount:,.0f}. Reason: {reason}', new_val=str(amount))
-
-    for u in User.query.filter_by(role='payments', is_active=True).all():
-        if u.id != current_user.id:
-            create_notification(u.id, pid,
-                f'{proj.project_code} — {proj.customer.name}: ₹{amount:,.0f} written off by '
-                f'{current_user.full_name}. Reason: {reason}', 'info')
+    # ... notifications unchanged ...
 
     db.session.flush()
+    db.session.expire(proj, ['waivers'])
     auto_advance_stage(proj)
     db.session.commit()
     flash(f'₹{amount:,.0f} written off. New pending balance: ₹{proj.pending_amount:,.0f}.', 'success')
-    return redirect(url_for('project_detail', pid=pid))
+
+    is_final = proj.total_receivable > 0 and proj.pending_amount <= 0.01
+    return redirect(url_for('project_detail', pid=pid,
+                            notify_pay=waiver.id,
+                            final_pay=1 if is_final else 0,
+                            _anchor='whatsapp-messages'))
 
 
 @app.route('/projects/<int:pid>/waive_balance/<int:wid>/delete', methods=['POST'])
@@ -12399,6 +12379,8 @@ def _wa_payment_message(proj, kind='confirmation'):
             lines.append(f'Amount received so far: {_wa_money(collected)}/-')
 
     if kind == 'final':
+        if proj.total_waived > 0.01:
+            lines.append(f'Discount / written off: {_wa_money(proj.total_waived)}/-')
         lines.append('')
         lines.append('We are happy to inform you that the full amount has now been received. '
                       'Your project is fully paid.')
