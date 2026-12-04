@@ -1081,7 +1081,7 @@ function confirmSuggestedCommission(btn) {
    SITE PHOTO (before work) & LOCATION
    ══════════════════════════════════════════════════════ #}
 {% set geo_tag = proj.geo_tag %}
-{% if proj.work_category != 'Outside' and geo_tag and (geo_tag.site_photo_path or geo_tag.has_gps) %}
+{% if proj.work_category != 'Outside' and geo_tag and (geo_tag.site_photo_path or geo_tag.has_gps or geo_tag.maps_url) %}
 <div class="card" style="margin-bottom:16px">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
     <div class="card-title" style="margin:0">
@@ -1141,20 +1141,42 @@ function confirmSuggestedCommission(btn) {
     </div>
 
     {# ── Location column ── #}
-    <div>
-      <div style="font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--hint);margin-bottom:8px">Location</div>
-      {% if geo_tag.has_gps %}
-        <span class="badge badge-Completed">📍 Location set</span>
-        <table style="font-size:13px;margin-top:8px">
-          <tr><td style="color:var(--muted);width:90px;padding:3px 0">Latitude</td><td>{{ '%.6f' | format(geo_tag.latitude) }}</td></tr>
-          <tr><td style="color:var(--muted);padding:3px 0">Longitude</td><td>{{ '%.6f' | format(geo_tag.longitude) }}</td></tr>
-        </table>
-        <a href="{{ url_for('service_map') }}?q={{ proj.customer.place or proj.customer.district or '' }}"
-           class="btn btn-sm" style="margin-top:8px">View on service map →</a>
-      {% else %}
-        <div style="font-size:12px;color:var(--hint)">No location set yet.</div>
-      {% endif %}
+<div>
+  <div style="font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--hint);margin-bottom:8px">Location</div>
+
+  {% set loc_link = geo_tag.maps_url or (('https://www.google.com/maps?q=' ~ geo_tag.latitude ~ ',' ~ geo_tag.longitude) if geo_tag.has_gps else '') %}
+
+  {% if geo_tag.has_gps %}
+    <span class="badge badge-Completed">📍 Location set</span>
+    <table style="font-size:13px;margin-top:8px">
+      <tr><td style="color:var(--muted);width:90px;padding:3px 0">Latitude</td><td>{{ '%.6f' | format(geo_tag.latitude) }}</td></tr>
+      <tr><td style="color:var(--muted);padding:3px 0">Longitude</td><td>{{ '%.6f' | format(geo_tag.longitude) }}</td></tr>
+    </table>
+  {% elif not loc_link %}
+    <div style="font-size:12px;color:var(--hint)">No location set yet.</div>
+  {% endif %}
+
+  {% if loc_link %}
+  <div style="margin-top:10px">
+    <input type="text" id="locLinkField" value="{{ loc_link }}" readonly
+           onclick="this.select()" style="width:100%;font-size:12px;margin-bottom:8px"/>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <button type="button" class="btn btn-sm" onclick="copyLocLink(this)">📋 Copy link</button>
+      <button type="button" class="btn btn-sm btn-primary" onclick="shareLocLink()">↗ Share</button>
+      <a class="btn btn-sm btn-success" target="_blank" rel="noopener"
+         href="https://wa.me/?text={{ (proj.project_code ~ ' — ' ~ proj.customer.name ~ ' site location: ' ~ loc_link) | urlencode }}">
+        WhatsApp
+      </a>
+      <a class="btn btn-sm" target="_blank" rel="noopener" href="{{ loc_link }}">Open in Maps</a>
     </div>
+  </div>
+  {% endif %}
+
+  {% if geo_tag.has_gps %}
+  <a href="{{ url_for('service_map') }}?q={{ proj.customer.place or proj.customer.district or '' }}"
+     class="btn btn-sm" style="margin-top:8px">View on service map →</a>
+  {% endif %}
+</div>
 
   </div>
 </div>
@@ -3358,5 +3380,36 @@ history.pushState({ page: 'project_detail' }, '', location.href);
 window.addEventListener('popstate', function () {
   window.location.href = "{{ url_for('projects') }}";
 });
+</script>
+<script>
+function copyLocLink(btn) {
+  var field = document.getElementById('locLinkField');
+  if (!field) return;
+  var done = function () {
+    var old = btn.textContent;
+    btn.textContent = '✓ Copied';
+    setTimeout(function () { btn.textContent = old; }, 1500);
+  };
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(field.value).then(done);
+  } else {
+    field.select();
+    try { document.execCommand('copy'); done(); } catch (e) {}
+  }
+}
+
+function shareLocLink() {
+  var url = document.getElementById('locLinkField').value;
+  var data = {
+    title: 'Site location — {{ proj.project_code }}',
+    text: '{{ proj.project_code }} — {{ proj.customer.name | e }} site location',
+    url: url
+  };
+  if (navigator.share) {
+    navigator.share(data).catch(function () {});
+  } else {
+    copyLocLink(document.querySelector('[onclick^="copyLocLink"]'));
+  }
+}
 </script>
 {% endblock %}
