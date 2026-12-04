@@ -7066,7 +7066,7 @@ def api_adjustment_targets():
 def adjust_excess_to_project(eid):
     exc  = PaymentExcess.query.with_for_update().filter_by(id=eid).first_or_404()
     src  = exc.project
-    back = url_for('project_detail', pid=src.id) + '#payments'
+    back = url_for('project_detail', pid=src.id)         
 
     if exc.status != 'Pending' or exc.remaining <= 0.01:
         flash('This excess has nothing left to adjust.', 'warning')
@@ -7419,7 +7419,7 @@ def project_ledger(pid):
 def adjust_bank_excess_to_project(pid):
     src  = Project.query.get_or_404(pid)
     exc  = BankExcessReturn.query.with_for_update().filter_by(project_id=pid).first()
-    back = url_for('project_detail', pid=pid) + '#payments'
+    back = url_for('project_detail', pid=src.id)          
 
     if not exc or exc.returned or exc.remaining <= 0.01:
         flash('This bank excess has nothing left to adjust.', 'warning')
