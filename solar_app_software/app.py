@@ -8157,26 +8157,65 @@ def dismiss_payment_reminder(rid):
         db.session.commit()
         flash('Reminder dismissed.', 'success')
     return redirect(request.referrer or url_for('payments_dashboard'))
+@app.route('/projects/<int:pid>/waive_balance', methods=['POST'])
+@login_required
+@roles_required('admin', 'payments')
+def waive_balance(pid):
+    proj = Project.query.get_or_404(pid)
+    back = url_for('project_detail', pid=pid)
+
+    if proj.stage == 'Lead':
+        flash('Cannot write off balance before payment stage.', 'danger')
+        return redirect(back)
+
+    amount = _safe_float(request.form.get('amount'))
+    reason = _clean(request.form.get('reason', ''), 500)
+
+    if amount <= 0:
+        flash('Please enter a valid write-off amount greater than zero.', 'danger')
+        return redirect(back)
+    if not reason:
+        flash('Please provide a reason for the write-off.', 'danger')
+        return redirect(back)
+    if amount > proj.pending_amount + 0.01:
+        flash(f'Cannot waive ₹{amount:,.0f} — only ₹{proj.pending_amount:,.0f} is pending.', 'danger')
+        return redirect(back)
+
     waiver = PaymentWaiver(
         project_id=pid, amount=amount, reason=reason,
         waived_by=current_user.id, waived_date=date.today(),
     )
     db.session.add(waiver)
     log_action(pid, f'Balance written off: ₹{amount:,.0f}. Reason: {reason}', new_val=str(amount))
-    # ... notifications unchanged ...
 
+    for u in User.query.filter_by(role='payments', is_active=True).all():
+        if u.id != current_user.id:
+            create_notification(u.id, pid,
+                f'{proj.project_code} — {proj.customer.name}: ₹{amount:,.0f} written off by '
+                f'{current_user.full_name}. Reason: {reason}', 'info')
+
+    # Make sure the new waiver is counted before we recompute balances
     db.session.flush()
     db.session.expire(proj, ['waivers'])
+
     auto_advance_stage(proj)
     db.session.commit()
+
+    # Re-read the balance after the waiver has been counted
+    db.session.refresh(proj)
+    is_final = proj.total_receivable > 0 and proj.pending_amount <= 0.01
+
     flash(f'₹{amount:,.0f} written off. New pending balance: ₹{proj.pending_amount:,.0f}.', 'success')
 
-    is_final = proj.total_receivable > 0 and proj.pending_amount <= 0.01
+    # Outside-work projects have no WhatsApp card
+    if proj.work_category == 'Outside':
+        return redirect(back)
+
+    # Same redirect pattern as add_payment, so the "Send now →" banner appears
     return redirect(url_for('project_detail', pid=pid,
                             notify_pay=waiver.id,
                             final_pay=1 if is_final else 0,
                             _anchor='whatsapp-messages'))
-
 
 @app.route('/projects/<int:pid>/waive_balance/<int:wid>/delete', methods=['POST'])
 @login_required
