@@ -2906,20 +2906,7 @@ def service_completed_by_date():
     records = []
     searched = bool(target_date or (start_date and end_date))
     if searched:
-        q = (ServiceRecord.query
-             .join(Project)
-             .options(joinedload(ServiceRecord.project).joinedload(Project.customer),
-                      joinedload(ServiceRecord.project).joinedload(Project.coordinator),
-                      joinedload(ServiceRecord.technician))
-             .filter(ServiceRecord.status == 'Completed',
-                     ServiceRecord.completed_date.isnot(None)))
-        if target_date:
-            q = q.filter(ServiceRecord.completed_date == target_date)
-        else:
-            q = q.filter(ServiceRecord.completed_date >= start_date,
-                         ServiceRecord.completed_date <= end_date)
-        records = q.order_by(ServiceRecord.completed_date.desc(),
-                              cast(Project.project_code, Integer)).all()
+        records = _completed_visits(target_date or start_date, target_date or end_date)
 
     return render_template('service_completed_by_date.html',
         records=records, date_str=date_str, start_str=start_str, end_str=end_str,
@@ -2930,12 +2917,57 @@ POWERON_LABEL = 'Power On Team'
 def _svc_doer(rec):
     """Who did the visit, read from notes. Blank notes = Power On team.
     Grouping is case/space-insensitive, so 'powerstar' and 'PowerStar ' merge."""
-    raw = re.sub(r'\s+', ' ', (rec.notes or '').strip())
+    raw = _svc_notes(rec)
     if not raw:
         return POWERON_LABEL.lower(), POWERON_LABEL
     return raw.lower(), raw
+from types import SimpleNamespace
+
+POWERON_LABEL = 'Power On Team'
+PRE_CLOSURE_TAG = '[Done before payment closure]'   # added by _apply_pre_service_logs
 
 
+def _svc_notes(rec):
+    """Notes without the pre-closure tag, with spaces collapsed."""
+    return re.sub(r'\s+', ' ', (rec.notes or '').replace(PRE_CLOSURE_TAG, '')).strip()
+def _completed_visits(start, end):
+    """Completed visits between start and end (inclusive): scheduled ServiceRecords
+    plus pre-closure logs not yet applied to a schedule. Applied logs are already
+    ServiceRecords, so nothing is counted twice. Newest first, then MNRE no."""
+    rows = (ServiceRecord.query.join(Project)
+            .options(joinedload(ServiceRecord.project).joinedload(Project.customer),
+                     joinedload(ServiceRecord.project).joinedload(Project.coordinator),
+                     joinedload(ServiceRecord.technician))
+            .filter(ServiceRecord.status == 'Completed',
+                    ServiceRecord.completed_date.isnot(None),
+                    ServiceRecord.completed_date >= start,
+                    ServiceRecord.completed_date <= end)
+            .all())
+
+    logs = (PreServiceLog.query
+            .join(Project, PreServiceLog.project_id == Project.id)
+            .options(joinedload(PreServiceLog.project).joinedload(Project.customer),
+                     joinedload(PreServiceLog.project).joinedload(Project.coordinator),
+                     joinedload(PreServiceLog.recorder))
+            .filter(PreServiceLog.applied_record_id.is_(None),
+                    PreServiceLog.service_date >= start,
+                    PreServiceLog.service_date <= end)
+            .all())
+
+    rows += [SimpleNamespace(
+        id=None, project=l.project, project_id=l.project_id,
+        visit_number='Pre-closure', status='Completed', scheduled_date=None,
+        completed_date=l.service_date, panel_cleaning=l.panel_cleaning,
+        notes=l.notes, technician=l.recorder, assigned_team_id=None,
+    ) for l in logs]
+
+    def _code(r):
+        c = str(r.project.project_code)
+        return int(c) if c.isdigit() else 0
+
+    rows.sort(key=_code)
+    rows.sort(key=lambda r: r.completed_date, reverse=True)
+    return rows
 def build_service_completed_excel(recs, period, team_filter='', output_dir='/tmp'):
     headers = ['#', 'Completed', 'MNRE No.', 'Customer', 'Phone', 'Place', 'Coordinator',
                'Visit #', 'Panel cleaning', 'Recorded by', 'Done by (notes)']
@@ -3053,12 +3085,9 @@ def build_service_completed_excel(recs, period, team_filter='', output_dir='/tmp
 @roles_required('admin')
 def service_completed_excel():
     back = url_for('service_management')
-    try:
-        d1 = _parse_iso_date(_clean(request.args.get('date', ''), 10))
-        start = _parse_iso_date(_clean(request.args.get('start_date', ''), 10))
-        end = _parse_iso_date(_clean(request.args.get('end_date', ''), 10))
-    except ValueError:
-        d1 = start = end = None
+    d1 = _parse_iso_date(_clean(request.args.get('date', ''), 10))
+    start = _parse_iso_date(_clean(request.args.get('start_date', ''), 10))
+    end = _parse_iso_date(_clean(request.args.get('end_date', ''), 10))
     team = _clean(request.args.get('team', ''), 100).lower()   # optional: only notes containing this
 
     if d1:
@@ -3067,21 +3096,13 @@ def service_completed_excel():
         flash('Choose a single date or a valid From/To range.', 'danger')
         return redirect(back)
 
-    recs = (ServiceRecord.query.join(Project)
-            .options(joinedload(ServiceRecord.project).joinedload(Project.customer),
-                     joinedload(ServiceRecord.project).joinedload(Project.coordinator),
-                     joinedload(ServiceRecord.technician))
-            .filter(ServiceRecord.status == 'Completed',
-                    ServiceRecord.completed_date.isnot(None),
-                    ServiceRecord.completed_date >= start,
-                    ServiceRecord.completed_date <= end)
-            .all())
+    recs = _completed_visits(start, end)
 
     if team:
         if team in ('poweron', 'power on', 'power on team'):
-            recs = [r for r in recs if not (r.notes or '').strip()]
+            recs = [r for r in recs if not _svc_notes(r)]
         else:
-            recs = [r for r in recs if team in (r.notes or '').lower()]
+            recs = [r for r in recs if team in _svc_notes(r).lower()]
 
     if not recs:
         flash('No completed visits match this selection.', 'warning')
@@ -10191,6 +10212,7 @@ def app_install_map():
         installs=geo_installs, no_geo=no_geo, nearby=nearby,
         tags_json=tags_json, search_q=q, center=center, radius_km=radius_km,
         status_filter=status_filter)
+
 @app.route('/service')
 @login_required
 @roles_required('admin', 'director', 'service')
@@ -10218,20 +10240,7 @@ def service_management():
 
         if cbd_date or (cbd_start and cbd_end and cbd_start <= cbd_end):
             cbd_searched = True
-            q = (ServiceRecord.query
-                 .join(Project)
-                 .options(joinedload(ServiceRecord.project).joinedload(Project.customer),
-                          joinedload(ServiceRecord.project).joinedload(Project.coordinator),
-                          joinedload(ServiceRecord.technician))
-                 .filter(ServiceRecord.status == 'Completed',
-                         ServiceRecord.completed_date.isnot(None)))
-            if cbd_date:
-                q = q.filter(ServiceRecord.completed_date == cbd_date)
-            else:
-                q = q.filter(ServiceRecord.completed_date >= cbd_start,
-                             ServiceRecord.completed_date <= cbd_end)
-            cbd_records = q.order_by(ServiceRecord.completed_date.desc(),
-                                      cast(Project.project_code, Integer)).all()
+            cbd_records = _completed_visits(cbd_date or cbd_start, cbd_date or cbd_end)
 
     has_service = (db.session.query(Project.id)
         .join(ServiceRecord, ServiceRecord.project_id == Project.id)
@@ -10389,6 +10398,7 @@ def service_management():
                                                      (not b.coordinator_id and c.uid is None and
                                                       (b.coordinator_name or '').lower() == c.full_name.lower())
                                                      for b in blocks)] if is_block_admin else [])
+
 DISPATCH_ROLES = ('admin', 'director')
 def _dispatch_teams():
     return ServiceTeam.query.filter_by(is_active=True).order_by(ServiceTeam.id).all()
@@ -10931,14 +10941,7 @@ def dispatch_completed_download():
     days  = min(max(request.args.get('days', 7, type=int) or 7, 1), 90)
     end   = date.today()
     start = end - timedelta(days=days - 1)
-    recs = (ServiceRecord.query.join(Project)
-            .options(joinedload(ServiceRecord.project).joinedload(Project.customer),
-                     joinedload(ServiceRecord.technician))
-            .filter(ServiceRecord.status == 'Completed',
-                    ServiceRecord.completed_date.isnot(None),
-                    ServiceRecord.completed_date >= start,
-                    ServiceRecord.completed_date <= end)
-            .all())
+    recs  = _completed_visits(start, end)
     path = build_dispatch_completed_excel(_dispatch_teams(), recs, start, end, tempfile.gettempdir())
     return send_file(path, as_attachment=True, download_name=os.path.basename(path),
         mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
