@@ -12521,7 +12521,8 @@ def _page_setup(ws):
     ws.print_options.horizontalCentered = True
 
 
-def build_coordinator_monthly_report(coordinator, all_projects, year, month, output_dir='/tmp'):
+def build_coordinator_monthly_report(coordinator, all_projects, year, month,
+                                     output_dir='/tmp', oldest_first=False):
     month_name  = calendar.month_name[month]
     month_start = date(year, month, 1)
     month_end   = date(year, month, calendar.monthrange(year, month)[1])
@@ -12529,6 +12530,8 @@ def build_coordinator_monthly_report(coordinator, all_projects, year, month, out
                            if month_start <= p.created_at.date() <= month_end
                            and p.status not in ('Cancelled',)]
     created_this_month = [p for p in all_projects if p.created_at.year == year and p.created_at.month == month]
+    created_this_month = sorted(created_this_month, key=lambda x: x.created_at,
+                                reverse=not oldest_first)
     wb = Workbook()
     ws = wb.active; ws.title = 'Summary'; _page_setup(ws); ws.freeze_panes = 'A6'
 
@@ -12570,7 +12573,8 @@ def build_coordinator_monthly_report(coordinator, all_projects, year, month, out
         _style_header_cell(ws.cell(8, col), h)
 
     row = 9
-    for i, p in enumerate(sorted(month_projects, key=lambda x: x.created_at, reverse=True)):
+    for i, p in enumerate(sorted(month_projects, key=lambda x: x.created_at,
+                                 reverse=not oldest_first)):
         bg = C_ALT_BG if i % 2 == 0 else 'FFFFFF'
         s_bg, s_fg = STATUS_COLORS.get(p.status, ('FFFFFF','000000'))
         pend_val = p.pending_amount
@@ -13534,7 +13538,7 @@ def format_inr_filter(value):
 # ALL-WORKS EXCEL BUILDERS
 # ─────────────────────────────────────────────────────────────────────────────
 
-def build_allworks_coordinator_report(coordinator, projects, output_dir='/tmp'):
+def build_allworks_coordinator_report(coordinator, projects, output_dir='/tmp', oldest_first=False):
     """Single flat sheet — all coordinator projects, no month filter."""
     wb = Workbook()
     ws = wb.active
@@ -13571,7 +13575,7 @@ def build_allworks_coordinator_report(coordinator, projects, output_dir='/tmp'):
     for col, h in enumerate(headers, 1):
         _style_header_cell(ws.cell(5, col), h)
 
-    sorted_projects = sorted(projects, key=lambda x: x.created_at, reverse=True)
+    sorted_projects = sorted(projects, key=lambda x: x.created_at, reverse=not oldest_first)
     row = 6
     for i, p in enumerate(sorted_projects):
         bg = C_ALT_BG if i % 2 == 0 else 'FFFFFF'
@@ -14384,6 +14388,12 @@ def print_docstaff_report():
     )
 from flask import abort
 from io import BytesIO
+# Temporary: True = oldest works first, False = newest first (My Report only)
+MY_REPORT_OLDEST_FIRST = True
+
+def _my_report_sort(projects):
+    return sorted(projects, key=lambda x: x.created_at,
+                  reverse=not MY_REPORT_OLDEST_FIRST)
 @app.route('/coordinator/my_report')
 @login_required
 def coordinator_my_report():
@@ -14426,8 +14436,7 @@ def coordinator_my_report_preview():
             'Collected': _inr_fmt(collected),
             'Pending':   _inr_fmt(pending),
         },
-        'projects': [_project_to_dict_coord(p)
-                     for p in sorted(projects, key=lambda x: x.created_at, reverse=True)],
+            'projects': [_project_to_dict_coord(p) for p in _my_report_sort(projects)],
     })
 
 @app.route('/coordinator/my_report/download')
@@ -14442,7 +14451,9 @@ def coordinator_my_report_download():
         flash('Invalid parameters.', 'danger')
         return redirect(url_for('coordinator_my_report'))
     projects = Project.query.filter_by(coordinator_id=current_user.id).all()
-    path = build_coordinator_monthly_report(coord, projects, year, month, tempfile.gettempdir())
+    path = build_coordinator_monthly_report(coord, projects, year, month,
+                                            tempfile.gettempdir(),
+                                            oldest_first=MY_REPORT_OLDEST_FIRST)
     return send_file(path, as_attachment=True,
         download_name=f"report_{coord.full_name.replace(' ','_')}_{year}_{month:02d}.xlsx",
         mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
@@ -14455,7 +14466,8 @@ def coordinator_my_report_download_all():
         abort(403)
     coord    = User.query.get_or_404(current_user.id)
     projects = Project.query.filter_by(coordinator_id=current_user.id).all()
-    path     = build_allworks_coordinator_report(coord, projects, tempfile.gettempdir())
+    path     = build_allworks_coordinator_report(coord, projects, tempfile.gettempdir(),
+                                                 oldest_first=MY_REPORT_OLDEST_FIRST)
     return send_file(path, as_attachment=True,
         download_name=f"AllWorks_{coord.username}.xlsx",
         mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
@@ -14479,7 +14491,7 @@ def coordinator_my_report_print():
         projects = [p for p in projects if p.status != 'Cancelled']
         period   = 'All Works'
 
-    projects   = sorted(projects, key=lambda x: x.created_at, reverse=True)
+        projects   = _my_report_sort(projects)
     total_val  = sum(float(p.total_amount    or 0) for p in projects)
     total_coll = sum(float(p.collected_amount or 0) for p in projects)
     total_pend = sum(p.pending_amount for p in projects)
