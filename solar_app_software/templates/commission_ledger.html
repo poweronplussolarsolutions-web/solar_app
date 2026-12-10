@@ -711,6 +711,21 @@
     </div>
 
     {% endif %}
+        <div class="cl-kpi cl-kpi-click"
+         onclick="showKpi('closed_unpaid','Closed works — commission not fully paid')"
+         style="border-left:3px solid #c0392b">
+        <div class="cl-kpi-label">Closed – commission unpaid</div>
+        <div class="cl-kpi-value">{{ unpaid.closed_n }} works</div>
+        <div class="cl-kpi-label">₹{{ '{:,.2f}'.format(unpaid.closed_amt) }} pending</div>
+    </div>
+
+    <div class="cl-kpi cl-kpi-click"
+         onclick="showKpi('open_unpaid','Not closed works — commission not fully paid')"
+         style="border-left:3px solid #856404">
+        <div class="cl-kpi-label">Not closed – commission unpaid</div>
+        <div class="cl-kpi-value">{{ unpaid.open_n }} works</div>
+        <div class="cl-kpi-label">₹{{ '{:,.2f}'.format(unpaid.open_amt) }} pending</div>
+    </div>
 
 </div>
 

@@ -6355,6 +6355,55 @@ def _paid_split(coord, start=None, end=None, work_code=None):
         })
     return {'before': round(before, 2), 'after': round(after, 2),
             'unlinked': round(unlinked, 2), 'items': items}
+def _unpaid_works(coord, end=None, work_code=None):
+    """Works with commission recorded for `coord` where commission > paid (amount + TDS).
+    Returns list of dicts, one per work."""
+    cq = (CoordinatorCommission.query
+          .options(selectinload(CoordinatorCommission.projects))
+          .filter(_party_clause(CoordinatorCommission, coord)))
+    if end:
+        cq = cq.filter(CoordinatorCommission.commission_date <= end)
+
+    share, projs = {}, {}
+    for c in cq.all():
+        n = len(c.projects) or 1
+        for p in c.projects:
+            share[p.id] = share.get(p.id, 0.0) + float(c.amount or 0) / n
+            projs[p.id] = p
+    if not projs:
+        return []
+
+    pq = (CoordinatorPayment.query
+          .filter(_party_clause(CoordinatorPayment, coord),
+                  CoordinatorPayment.project_id.in_(list(projs))))
+    if end:
+        pq = pq.filter(CoordinatorPayment.payment_date <= end)
+    paid = {}
+    for pay in pq.all():
+        paid[pay.project_id] = paid.get(pay.project_id, 0.0) + \
+            float(pay.amount or 0) + float(pay.tds_amount or 0)
+
+    out = []
+    for pid, p in projs.items():
+        if p.status == 'Cancelled':
+            continue
+        if work_code and p.project_code != work_code:
+            continue
+        total = round(share[pid], 2)
+        pd_ = round(paid.get(pid, 0.0), 2)
+        pending = round(total - pd_, 2)
+        if pending <= 0.01:
+            continue
+        out.append({
+            'closed': p.status in ('Closed', 'Completed'),
+            'closed_on': p.closed_at.date() if p.closed_at else None,
+            'coord': coord.full_name,
+            'code': p.project_code,
+            'customer': p.customer.name if p.customer else '',
+            'commission': total, 'paid': pd_, 'pending': pending,
+        })
+    out.sort(key=lambda x: int(x['code']) if str(x['code']).isdigit() else 0)
+    return out
 def _commission_ledger_context():
     coordinators = _coordinator_choices()
     sel_key  = _clean(request.args.get('coordinator_id', ''), 140)
@@ -6379,6 +6428,7 @@ def _commission_ledger_context():
 
     rows, summary, split_items = [], [], []
     split_total = {'before': 0.0, 'after': 0.0, 'unlinked': 0.0}
+    unpaid_items = []
     for c in targets:
         crow = _coord_ledger(c, start, end, work or None)
         if not crow:
@@ -6389,6 +6439,7 @@ def _commission_ledger_context():
         for k in split_total:
             split_total[k] += sp[k]
         split_items.extend(sp['items'])
+        unpaid_items.extend(_unpaid_works(c, end, work or None))
         summary.append({
             'id': c.key, 'key': c.key, 'name': c.full_name,
             'commission': sum(r['cr'] for r in crow if r['kind'] == 'Commission'),
@@ -6421,6 +6472,23 @@ def _commission_ledger_context():
                         'paid': round(s['paid'], 2), 'tds': round(s['tds'], 2),
                         'balance': round(s['balance'] or 0, 2)} for s in summary],
     }
+    def _unpaid_line(x):
+        return {'date': x['closed_on'].strftime('%d/%m/%Y') if x['closed_on'] else '—',
+                'coord': x['coord'],
+                'text': f"MNRE {x['code']} — {x['customer']}",
+                'amount': x['pending'],
+                'note': f"Commission ₹{x['commission']:,.2f} · Paid ₹{x['paid']:,.2f}"}
+
+    closed_unpaid = [x for x in unpaid_items if x['closed']]
+    open_unpaid   = [x for x in unpaid_items if not x['closed']]
+    kpi_detail['closed_unpaid'] = [_unpaid_line(x) for x in closed_unpaid]
+    kpi_detail['open_unpaid']   = [_unpaid_line(x) for x in open_unpaid]
+    unpaid = {
+        'closed_n': len(closed_unpaid),
+        'closed_amt': round(sum(x['pending'] for x in closed_unpaid), 2),
+        'open_n': len(open_unpaid),
+        'open_amt': round(sum(x['pending'] for x in open_unpaid), 2),
+    }
 
     return dict(
         rows=rows, totals=totals, summary=summary, work_mode=work_mode,
@@ -6430,7 +6498,7 @@ def _commission_ledger_context():
         period_label=(f'{calendar.month_name[month]} {year}' if month else 'All time'),
         ob=ob, today=date.today(),
         can_write=current_user.role in COMMISSION_WRITE_ROLES,
-        kpi_detail=kpi_detail,
+        kpi_detail=kpi_detail,unpaid=unpaid
     )
 
 @app.route('/admin/commission_ledger')
@@ -6660,6 +6728,8 @@ KPI_SHEET_TITLES = {
     'before':     'Paid before closure',
     'after':      'Paid after closure',
     'unlinked':   'Paid (not linked)',
+    'closed_unpaid': 'Closed - unpaid',
+    'open_unpaid':   'Not closed - unpaid',
     'balance':    'Closing balance',
 }
 
