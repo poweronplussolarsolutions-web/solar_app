@@ -1997,7 +1997,46 @@ def load_user(user_id):
 # @app.teardown_request
 # def clear_user_cache(exc=None):
 #     _user_cache.clear()
+AMOUNT_HIDDEN_ROLES = ('documents', 'documents_k','office','director')   
 
+def _role_sees_amounts(role):
+    return role not in AMOUNT_HIDDEN_ROLES
+
+def _can_see_amounts():
+    return current_user.is_authenticated and _role_sees_amounts(current_user.role)
+
+@app.context_processor
+def inject_amount_visibility():
+    return dict(can_see_amounts=_can_see_amounts())
+
+_AMOUNT_LOG_RE = re.compile(
+    r'₹|payment|excess|written off|write-off|waive|advance|commission|amount|adjust|recover', re.I)
+
+def _redact_logs_for_docs(logs):
+    """Activity log for roles that must not see money."""
+    out = []
+    for l in logs:
+        a = l.action or ''
+        if a.startswith('Project edited:'):
+            # keep the other changes, drop only the "Amount: ₹x → ₹y" part
+            parts = [p.strip() for p in a[len('Project edited:'):].split(', ')
+                     if not p.strip().startswith('Amount:')]
+            out.append(SimpleNamespace(
+                action='Project edited: ' + (', '.join(parts) or 'details updated'),
+                old_value=l.old_value, new_value=l.new_value,
+                created_at=l.created_at, user=l.user))
+            continue
+        if a.startswith(('Document', 'Batch document', 'Payments team')):
+            out.append(l); continue
+        if _AMOUNT_LOG_RE.search(a):
+            continue
+        out.append(l)
+    return out
+
+def _hide_amount_notifs(notifs):
+    if _can_see_amounts():
+        return notifs
+    return [n for n in notifs if '₹' not in (n.message or '')]
 def roles_required(*roles):
     def decorator(f):
         @wraps(f)
@@ -4818,10 +4857,12 @@ def dashboard():
         data['completed_count'] = len(data['completed_projects'])
 
     
-        data['notifications'] = Notification.query.filter_by(
-        user_id=current_user.id,
-        is_read=False
-    ).order_by(Notification.created_at.desc()).limit(20).all()
+        data['notifications'] = _hide_amount_notifs(
+            Notification.query.filter_by(
+                user_id=current_user.id,
+                is_read=False
+            ).order_by(Notification.created_at.desc()).limit(20).all()
+        )
     elif role == 'documents_k':
 
         all_my_projects = Project.query.options(
@@ -4877,9 +4918,11 @@ def dashboard():
         p for p in my_projects if p.status in ['Completed', 'Closed']
     ]
         data['completed_count'] = len(data['completed_projects'])
-        data['notifications'] = Notification.query.filter_by(
-        user_id=current_user.id, is_read=False
-    ).order_by(Notification.created_at.desc()).limit(20).all()
+        data['notifications'] = _hide_amount_notifs(
+            Notification.query.filter_by(
+                user_id=current_user.id, is_read=False
+            ).order_by(Notification.created_at.desc()).limit(20).all()
+        )
         
     # elif role == 'stocks':
     #     data['total_items'] = StockItem.query.filter_by(is_active=True).count()
@@ -4954,9 +4997,11 @@ def dashboard():
         p for p in all_projects if p.status in ['Completed', 'Closed']
         ]
         data['completed_count'] = len(data['completed_projects'])
-        data['notifications'] = Notification.query.filter_by(
-        user_id=current_user.id, is_read=False
-        ).order_by(Notification.created_at.desc()).limit(20).all()
+        data['notifications'] = _hide_amount_notifs(
+            Notification.query.filter_by(
+                user_id=current_user.id, is_read=False
+            ).order_by(Notification.created_at.desc()).limit(20).all()
+        )
     elif role == 'payments':
         money_projects = (Project.query
             .filter(Project.status.notin_(['Cancelled', 'OnHold']))
@@ -5163,7 +5208,7 @@ def projects():
     .distinct().all()
     ) if project_ids_on_page else set()
 
-    pending_excess_ids = pending_pay_excess_ids | pending_bank_excess_ids
+    pending_excess_ids = (pending_pay_excess_ids | pending_bank_excess_ids) if _can_see_amounts() else set()
     return render_template('projects.html', projects=pagination.items, pagination=pagination,
                        status_filter=status_filter, search=search,
                        consumer_search=consumer_search,phone_search=phone_search,
@@ -5531,9 +5576,13 @@ def edit_project(pid):
         new_subtype  = request.form.get('project_subtype') or None
         # new_loan_sub = request.form.get('loan_subtype') or None
         if current_user.role == 'coordinator':
-            new_amount = float(proj.total_amount or 0)   # coordinators can't change this — ignore whatever was posted
+            new_amount = float(proj.total_amount or 0)
+        elif not _can_see_amounts():
+            # docs staff: write-once. They may fill it only if it was never set.
+            posted = _safe_float(request.form.get('total_amount'))
+            new_amount = old_amount if old_amount > 0 else posted
         else:
-            new_amount = _safe_float(request.form.get('total_amount'))  
+            new_amount = _safe_float(request.form.get('total_amount'))
 
         proj.inverter_capacity_kw = _safe_float(request.form.get('inverter_capacity_kw'))
         proj.panel_capacity_kw    = _safe_float(request.form.get('panel_capacity_kw'))
@@ -5711,9 +5760,12 @@ def edit_project(pid):
             changes.append(f'Amount: ₹{old_amount:,.0f} → ₹{new_amount:,.0f}')
 
         if current_user.role in ('coordinator', 'admin') and changes and proj.doc_staff_id:
-            create_notification(proj.doc_staff_id, pid,
-                f'{proj.project_code} — {proj.customer.name}: Project details edited '
-                f'by {current_user.full_name}. Changes: {", ".join(changes)}.', 'info')
+            shown = changes if _role_sees_amounts(proj.doc_staff.role) \
+                    else [c for c in changes if not c.startswith('Amount:')]
+            if shown:
+                create_notification(proj.doc_staff_id, pid,
+                    f'{proj.project_code} — {proj.customer.name}: Project details edited '
+                    f'by {current_user.full_name}. Changes: {", ".join(shown)}.', 'info')
         if current_user.role in ('documents','office','documents_k') and changes and proj.coordinator_id:
             create_notification(proj.coordinator_id, pid,
                 f'{proj.project_code} — {proj.customer.name}: Project details edited '
@@ -5816,8 +5868,10 @@ def edit_project(pid):
         db.session.commit()
         _remove_file(old_wo_path)
         pending = new_amount - float(proj.collected_amount or 0)
-        flash(f'Project updated. Outstanding balance: ₹{pending:,.0f}.' if pending > 0
-              else 'Project details updated successfully.', 'success')
+        if pending > 0 and _can_see_amounts():
+            flash(f'Project updated. Outstanding balance: ₹{pending:,.0f}.', 'success')
+        else:
+            flash('Project details updated successfully.', 'success')
         return redirect(url_for('project_detail', pid=pid))
 
     return render_template('edit_project.html', proj=proj,
@@ -5993,6 +6047,8 @@ def project_detail(pid):
     # Commission entries are visible only to admin / finance / director
     if current_user.role not in COMMISSION_PROJECT_ROLES:
         logs = [l for l in logs if 'commission' not in (l.action or '').lower()]
+    if not _can_see_amounts():
+        logs = _redact_logs_for_docs(logs)
 
     workers     = Worker.query.filter_by(is_active=True).all()
     all_workers = Worker.query.filter_by(is_active=True).all()
@@ -12300,18 +12356,32 @@ def admin_analytics():
 @login_required
 def api_projects():
     projects_list = Project.query.join(Customer).all()
-    return jsonify([{
-        'id': p.id, 'code': p.project_code, 'customer': p.customer.name,
-        'status': p.status, 'stage': p.stage,
-        'kw': float(p.inverter_capacity_kw), 'type': p.project_type,
-        'collected': float(p.collected_amount or 0), 'total': float(p.total_amount or 0),
-        'payment_pct': p.payment_pct, 'days_open': p.days_open,
-    } for p in projects_list])
+    show = _can_see_amounts()
+    rows = []
+    for p in projects_list:
+        d = {'id': p.id, 'code': p.project_code, 'customer': p.customer.name,
+             'status': p.status, 'stage': p.stage,
+             'kw': float(p.inverter_capacity_kw), 'type': p.project_type,
+             'days_open': p.days_open}
+        if show:
+            d.update(collected=float(p.collected_amount or 0),
+                     total=float(p.total_amount or 0), payment_pct=p.payment_pct)
+        rows.append(d)
+    return jsonify(rows)
 
 
 @app.route('/api/dashboard_stats')
 @login_required
 def api_dashboard_stats():
+    stats = {
+        'total':     Project.query.count(),
+        'inprog':    Project.query.filter_by(status='InProgress').count(),
+        'completed': Project.query.filter(Project.status.in_(['Completed', 'Closed'])).count(),
+        'delayed':   Project.query.filter_by(status='Delayed').count(),
+    }
+    if not _can_see_amounts():
+        return jsonify(stats)
+
     money_projects = (Project.query
         .filter(Project.status.notin_(['Cancelled', 'OnHold']))
         .options(joinedload(Project.subsidy),
@@ -12321,13 +12391,8 @@ def api_dashboard_stats():
                  selectinload(Project.payment_excesses),
                  selectinload(Project.adjustments_in))
         .all())
-    return jsonify({
-        'total':     Project.query.count(),
-        'inprog':    Project.query.filter_by(status='InProgress').count(),
-        'completed': Project.query.filter(Project.status.in_(['Completed', 'Closed'])).count(),
-        'delayed':   Project.query.filter_by(status='Delayed').count(),
-        'collected': sum(p.effective_collected for p in money_projects),
-    })
+    stats['collected'] = sum(p.effective_collected for p in money_projects)
+    return jsonify(stats)
  
 
 
@@ -12340,6 +12405,7 @@ def api_notifications():
         noload(Notification.user),
     ).filter_by(user_id=current_user.id).order_by(
         Notification.created_at.desc()).limit(20).all()
+    notifs = _hide_amount_notifs(notifs)
     return jsonify([{
         'id': n.id, 'message': n.message, 'type': n.notif_type,
         'project_id': n.project_id, 'code': n.project.project_code if n.project else '',

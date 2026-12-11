@@ -241,7 +241,7 @@ document.addEventListener('DOMContentLoaded', function () {
       {% if proj.work_category != 'Outside' and proj.project_type == 'Loan' %}
       {% set ld = proj.loan_detail %}
       <tr><td style="color:var(--muted);padding:5px 0">Bank</td><td>{{ ld.bank_name if ld and ld.bank_name else '—' }}</td></tr>
-      <tr><td style="color:var(--muted);padding:5px 0">Loan amount</td><td>{{ ld.loan_amount | inr if ld and ld.loan_amount else '—' }}</td></tr>
+      {% if can_see_amounts %}<tr><td style="color:var(--muted);padding:5px 0">Loan amount</td><td>{{ ld.loan_amount | inr if ld and ld.loan_amount else '—' }}</td></tr>{% endif %}
       {% endif %}
 
       {% if proj.work_category != 'Outside' %}
@@ -554,6 +554,7 @@ function togglePanelAddr(which) {
     </script>
 
     {# ── Payment summary card ── #}
+    {% if can_see_amounts %}
     <div class="card" style="margin-top:0">
       <div class="card-title">
         Payment summary
@@ -817,7 +818,7 @@ function togglePanelAddr(which) {
         {% endfor %}
       {% endif %}
       {% endif %}{# end work_category == 'Outside' / else #}
-    </div>{# end payment summary card #}
+    </div>{# end payment summary card #}{% endif %}
     {% if current_user.role in ['admin', 'director','finance'] and (proj.coordinator_id or proj.coordinator_name) %}
 {% set coord_key = ('u:' ~ proj.coordinator_id) if proj.coordinator_id else ('n:' ~ proj.coordinator_name) %}
 {% set coord_label = proj.coordinator.full_name if proj.coordinator else proj.coordinator_name %}
@@ -1252,6 +1253,7 @@ function confirmSuggestedCommission(btn) {
   {% endif %}
 </div>
 {% endif %}
+{% if can_see_amounts %}
 {% set open_excesses = proj.payment_excesses | selectattr('status','eq','Pending') | list %}
 {% if proj.work_category != 'Outside' and proj.payment_excesses %}
 <div class="card" style="margin-bottom:16px;
@@ -1395,6 +1397,7 @@ function confirmSuggestedCommission(btn) {
   </div>
   {% endfor %}
 </div>
+{% endif %}
 <div id="excess-data" data-pending-ids='{{ (proj.payment_excesses | selectattr("status","eq","Pending") | map(attribute="id") | list) | tojson }}' style="display:none;"></div>
 <script>
 function toggleReturnedTo(id) {
