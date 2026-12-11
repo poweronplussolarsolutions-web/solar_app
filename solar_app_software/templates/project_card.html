@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Project {{ p.project_code }} — Power on Plus Solar{% endblock %}
+{% block page_title %}Project Details{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('customer_view', cid=p.customer_id) }}" class="btn btn-sm">&laquo; {{ p.customer.name }}</a>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-title">Project details</div>
+
+  <div class="three-col" style="margin-bottom:0">
+    <div class="stat-card">
+      <div class="stat-label">Project code (MNRE)</div>
+      <div style="font-weight:500">{{ p.project_code }}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Customer</div>
+      <div>{{ p.customer.name }}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Inverter capacity</div>
+      <div>{{ '%g'|format(p.inverter_capacity_kw) }} kW</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Panel capacity</div>
+      <div>{{ '%g'|format(p.panel_capacity_kw) }} kW</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Structure capacity</div>
+      <div>{% if p.structure_capacity_kw is not none %}{{ '%g'|format(p.structure_capacity_kw) }} kW{% else %}—{% endif %}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Transformer capacity</div>
+      <div>{% if p.transformer_capacity_kw is not none %}{{ '%g'|format(p.transformer_capacity_kw) }} kVA{% else %}—{% endif %}</div>
+    </div>
+  </div>
+</div>
+{% endblock %}

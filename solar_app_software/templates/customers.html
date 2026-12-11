@@ -1,27 +1,67 @@
 {% extends "base.html" %}
+{% block title %}Customers — Power on Plus Solar{% endblock %}
+{% block page_title %}Customers{% endblock %}
+
 {% block content %}
-<h4>Customers</h4>
-<form method="get" class="mb-3">
-  <input name="q" value="{{ search }}" class="form-control" placeholder="Search name or phone">
-</form>
-<table class="table table-sm">
-  <thead><tr><th>Name</th><th>Phone</th><th>Place</th><th></th></tr></thead>
-  <tbody>
-  {% for c in customers %}
-    <tr>
-      <td>{{ c.name }}</td>
-      <td>{{ c.phone or '—' }}</td>
-      <td>{{ c.place or '—' }}</td>
-      <td><a href="{{ url_for('customer_view', cid=c.id) }}">View</a></td>
-    </tr>
-  {% else %}
-    <tr><td colspan="4">No customers found.</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
+<div class="card">
+  <form method="get" style="display:flex;gap:8px;flex-wrap:wrap">
+    <input name="q" value="{{ search }}" placeholder="Search by name or phone"
+           style="flex:1;min-width:200px" autocomplete="off">
+    <button type="submit" class="btn btn-primary">Search</button>
+    {% if search %}
+      <a href="{{ url_for('customers_list') }}" class="btn">Clear</a>
+    {% endif %}
+  </form>
+</div>
+
+<div class="card" style="padding:8px 0">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Phone</th>
+          <th>Place</th>
+          <th style="width:1%"></th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for c in customers %}
+        <tr class="row-clickable" data-href="{{ url_for('customer_view', cid=c.id) }}">
+          <td style="font-weight:500">{{ c.name }}</td>
+          <td>{{ c.phone or '—' }}</td>
+          <td>{{ c.place or '—' }}</td>
+          <td><a href="{{ url_for('customer_view', cid=c.id) }}" class="btn btn-sm">View</a></td>
+        </tr>
+      {% else %}
+        <tr>
+          <td colspan="4" style="text-align:center;color:var(--hint);padding:24px">
+            No customers found.
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
 {% if pagination.pages > 1 %}
-  {% if pagination.has_prev %}<a href="{{ url_for('customers_list', q=search, page=pagination.prev_num) }}">&laquo; Prev</a>{% endif %}
-  Page {{ pagination.page }} / {{ pagination.pages }}
-  {% if pagination.has_next %}<a href="{{ url_for('customers_list', q=search, page=pagination.next_num) }}">Next &raquo;</a>{% endif %}
+<div style="display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:20px">
+  {% if pagination.has_prev %}
+    <a class="btn btn-sm" href="{{ url_for('customers_list', q=search, page=pagination.prev_num) }}">&laquo; Prev</a>
+  {% endif %}
+  <span style="font-size:12px;color:var(--muted)">Page {{ pagination.page }} of {{ pagination.pages }}</span>
+  {% if pagination.has_next %}
+    <a class="btn btn-sm" href="{{ url_for('customers_list', q=search, page=pagination.next_num) }}">Next &raquo;</a>
+  {% endif %}
+</div>
 {% endif %}
+
+<script>
+  document.addEventListener('click', function (e) {
+    if (e.target.closest('a, button')) return;
+    var row = e.target.closest('tr[data-href]');
+    if (row) window.location = row.dataset.href;
+  });
+</script>
 {% endblock %}
