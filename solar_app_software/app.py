@@ -723,13 +723,7 @@ class User(UserMixin, db.Model):
         self.failed_logins = 0
         self.locked_until  = None
 PASSWORD_CHANGE_EXEMPT = {'change_password', 'logout', 'static', 'service_worker'}
-ACCOUNTS_ALLOWED_ENDPOINTS = {
-    'customers_list', 'customer_view',
-    'index', 'dashboard', 'logout', 'change_password', 'static', 'service_worker',
-    'profile', 'profile_update', 'profile_photo', 'user_photo',
-    'api_notifications', 'api_unread_count', 'mark_notification_read', 'mark_all_read',
-    'push_public_key', 'push_subscribe', 'push_unsubscribe',
-}
+
 
 @app.before_request
 def enforce_account_state():
@@ -742,14 +736,6 @@ def enforce_account_state():
         session.clear()
         flash('Your account is no longer active. Contact admin.', 'danger')
         return redirect(url_for('login'))
-    # Accounts role: customer details only, everything else is blocked
-    if (current_user.role == 'accounts'
-            and request.endpoint is not None
-            and request.endpoint not in ACCOUNTS_ALLOWED_ENDPOINTS):
-        if request.path.startswith('/api/'):
-            return jsonify({'error': 'forbidden'}), 403
-        flash('Access denied.', 'danger')
-        return redirect(url_for('customers_list'))
 
     # Forced password change — applies to already logged-in sessions too
     if current_user.must_change_password:
@@ -2011,7 +1997,7 @@ def load_user(user_id):
 # @app.teardown_request
 # def clear_user_cache(exc=None):
 #     _user_cache.clear()
-AMOUNT_HIDDEN_ROLES = ('documents', 'documents_k', 'office', 'director', 'accounts')   
+AMOUNT_HIDDEN_ROLES = ('documents', 'documents_k','office','director')   
 
 def _role_sees_amounts(role):
     return role not in AMOUNT_HIDDEN_ROLES
@@ -3845,8 +3831,6 @@ def send_push_notification(user_id, title, body, url='/dashboard', tag=None):
 @app.route('/api/notifications/unread_count')
 @login_required
 def api_unread_count():
-    if current_user.role == 'accounts':
-        return jsonify({'count': 0})
     count = Notification.query.filter_by(user_id=current_user.id, is_read=False).count()
     return jsonify({'count': count})
 @app.route('/sw.js')
@@ -4533,8 +4517,6 @@ def login():
         if u.role == 'finance':
             return redirect(url_for('daybook'))
         return redirect(url_for('dashboard'))
-        if u.role == 'accounts':
-            return redirect(url_for('customers_list'))
  
     return render_template('login.html', csrf_token=csrf_token)
 
@@ -4738,8 +4720,6 @@ def reorder_document_stages():
 @app.route('/dashboard')
 @login_required
 def dashboard():
-    if current_user.role == 'accounts':
-        return redirect(url_for('customers_list'))
     if current_user.role == 'stocks':
         return redirect(url_for('stock_dashboard'))
     if current_user.role == 'finance':
@@ -5292,31 +5272,6 @@ def _project_commission_summary(proj):
         'closed_on': closed_on,
         'payments': pays,
     }
-@app.route('/customers')
-@login_required
-@roles_required('accounts', 'admin')
-def customers_list():
-    search = _clean(request.args.get('q', ''), 100)
-    page   = request.args.get('page', 1, type=int)
-    q = Customer.query
-    if search:
-        digits = re.sub(r'\D', '', search)
-        cond = [Customer.name.ilike(f'%{search}%')]
-        if digits:
-            cond += [Customer.phone.like(f'%{digits}%'), Customer.alt_phone.like(f'%{digits}%')]
-        q = q.filter(db.or_(*cond))
-    pagination = q.order_by(Customer.name).paginate(page=page, per_page=50, error_out=False)
-    return render_template('customers.html', customers=pagination.items,
-                           pagination=pagination, search=search)
-
-
-@app.route('/customers/<int:cid>')
-@login_required
-@roles_required('accounts', 'admin')
-def customer_view(cid):
-    cust = Customer.query.get_or_404(cid)
-    return render_template('customer_detail.html', c=cust)
-
 @app.route('/projects/new', methods=['GET', 'POST'])
 @login_required
 @roles_required('coordinator', 'admin', 'documents', 'office', 'documents_k', 'director')
@@ -12445,8 +12400,6 @@ def api_dashboard_stats():
 @login_required
 @limiter.limit('60 per minute')
 def api_notifications():
-    if current_user.role == 'accounts':
-        return jsonify([])
     notifs = Notification.query.options(
         joinedload(Notification.project),
         noload(Notification.user),

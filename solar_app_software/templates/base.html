@@ -499,11 +499,11 @@
         <span class="dot"></span> Projects
       </a>
       {% endif %}
-      {% if current_user.role in ['accounts','admin'] %}
+      <!-- {% if current_user.role in ['accounts','admin'] %}
       <a class="nav-link {% if request.endpoint in ['customers_list','customer_view','project_card'] %}active{% endif %}" href="{{ url_for('customers_list') }}">
         <span class="dot"></span> Customers
       </a>
-      {% endif %}
+      {% endif %} -->
       {% if current_user.role in ['admin', 'documents','office','documents_k'] %}
 <a class="nav-link {% if request.endpoint == 'works_status' %}active{% endif %}" href="{{ url_for('works_status') }}"><span class="dot"></span>Status</a>
 {% endif %}
