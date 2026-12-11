@@ -1997,7 +1997,7 @@ def load_user(user_id):
 # @app.teardown_request
 # def clear_user_cache(exc=None):
 #     _user_cache.clear()
-AMOUNT_HIDDEN_ROLES = ('documents', 'documents_k','office','director'.'accounts')   
+AMOUNT_HIDDEN_ROLES = ('documents', 'documents_k','office','director','accounts')   
 
 def _role_sees_amounts(role):
     return role not in AMOUNT_HIDDEN_ROLES
