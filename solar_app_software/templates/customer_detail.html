@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<a href="{{ url_for('customers_list') }}">&laquo; Customers</a>
+<h4 class="mt-2">{{ c.name }}</h4>
+<table class="table table-sm w-auto">
+  <tr><th>Phone</th><td>{{ c.phone or '—' }}</td></tr>
+  <tr><th>Alternate phone</th><td>{{ c.alt_phone or '—' }}</td></tr>
+  <tr><th>Email</th><td>{{ c.email or '—' }}</td></tr>
+  <tr><th>Communication address</th><td>{{ c.full_address or '—' }}</td></tr>
+  <tr><th>Taluk</th><td>{{ c.taluk or '—' }}</td></tr>
+  <tr><th>Sub Co</th><td>{{ c.sub_co or '—' }}</td></tr>
+  <tr><th>Aadhaar address</th>
+      <td>{% if c.aadhaar_same %}Same as communication address
+          {% else %}{{ [c.aadhaar_house_name, c.aadhaar_place, c.aadhaar_post, c.aadhaar_village,
+                         c.aadhaar_taluk, c.aadhaar_district, c.aadhaar_pincode]
+                        | select | join(', ') or '—' }}{% endif %}</td></tr>
+</table>
+{% endblock %}
