@@ -20,6 +20,7 @@
     ('service',     'Service Team',            'Manages service schedules and visits.'),
     ('stocks',      'Stocks',                  'Manages inventory, purchases and sales.'),
     ('finance',     'Finance',                 'Finance reports and reconciliation.'),
+    ('accounts',     'Accounts',                 'Accounts.'),
 ] %}
 
 <style>
@@ -247,11 +248,14 @@
     </form>
   </div>
 </div>
-
+<form method="POST" enctype="multipart/form-data" id="userForm" novalidate
+      data-is-edit="{{ 'true' if is_edit else 'false' }}"
+      data-start-tab="{{ 'phone' if start_phone else 'email' }}"
+      action="{{ url_for('edit_user', user_id=user.id) if is_edit else url_for('new_user') }}">
 <script>
 (function () {
-  var IS_EDIT = {{ 'true' if is_edit else 'false' }};
   var form = document.getElementById('userForm');
+  var IS_EDIT = form.dataset.isEdit === 'true';
   var emailInput = document.getElementById('emailInput');
   var phoneInput = document.getElementById('phoneInput');
   var pw = document.getElementById('pwField');
@@ -274,7 +278,7 @@
     if (clear) { (isEmail ? phoneInput : emailInput).value = ''; }
   }
   window.switchTab = function (tab) { setTab(tab, true); };
-  setTab({{ "'phone'" if start_phone else "'email'" }}, false);
+  setTab(form.dataset.startTab, false);
 
   /* ── Avatar (photo preview, initials fallback) ── */
   function initials() {
