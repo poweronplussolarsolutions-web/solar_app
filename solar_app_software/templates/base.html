@@ -511,8 +511,10 @@
 <a class="nav-link {% if request.endpoint == 'works_status' %}active{% endif %}" href="{{ url_for('works_status') }}"><span class="dot"></span>Status</a>
 {% endif %}
       {% if current_user.role in ['coordinator','documents','payments','onsite','appinstall','office','documents_k','director','finance','accounts'] %}
-      <a class="nav-link {% if request.endpoint in 'change_password' %}active{% endif %}" href="{{ url_for('change_password') }}">
-        <span class="dot"></span>Change Password</a> 
+      <a class="nav-link {% if request.endpoint == 'change_password' %}active{% endif %}"
+   href="{{ url_for('change_password') }}">
+    <span class="dot"></span>Change Password
+</a>
       {% endif %}
        {% if current_user.role in ['documents_k','documents'] %}
 <a class="nav-link {% if request.endpoint in 'job_card_page' %}active{% endif %}" href="{{ url_for('job_card_page') }}">
