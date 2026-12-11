@@ -192,7 +192,7 @@
     <input type="search" id="uSearch" placeholder="Search name, username, email or phone…" autocomplete="off">
     <select id="uRole">
       <option value="">All roles</option>
-      {% for r in ['admin','director','coordinator','documents','documents_k','office','payments','finance','onsite','service','stocks'] %}
+      {% for r in ['admin','director','coordinator','documents','documents_k','office','payments','finance','onsite','service','stocks','accounts'] %}
         <option value="{{ r }}">{{ r|replace('_',' ')|capitalize }}</option>
       {% endfor %}
     </select>
