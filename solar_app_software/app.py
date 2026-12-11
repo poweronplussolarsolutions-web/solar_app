@@ -4462,7 +4462,10 @@ def onsite_download_excel():
 @app.route('/')
 def index():
     if current_user.is_authenticated:
+        if current_user.role == 'accounts':
+            return redirect(url_for('projects'))
         return redirect(url_for('dashboard'))
+
     return redirect(url_for('login'))
 
 
@@ -4512,6 +4515,9 @@ def login():
  
         login_user(u)
         session.permanent = True
+        if u.role == 'accounts':
+            return redirect(url_for('projects'))
+
         if u.role == 'stocks':
             return redirect(url_for('stock_dashboard'))
         if u.role == 'finance':
@@ -4577,6 +4583,11 @@ def change_password():
 
         db.session.commit()
         flash('Password changed successfully.', 'success')
+        flash('Password changed successfully.', 'success')
+
+        if current_user.role == 'accounts':
+            return redirect(url_for('projects'))
+
         return redirect(url_for('dashboard'))
 
     return render_template('change_password.html', forced=forced)

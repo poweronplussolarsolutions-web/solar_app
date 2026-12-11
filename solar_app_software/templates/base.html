@@ -483,11 +483,16 @@
     </a>
 
     <nav>
-      {% if current_user.role == 'accounts' %}
+     {% if current_user.role == 'accounts' %}
 
 <a class="nav-link {% if request.endpoint in ['projects', 'project_detail'] %}active{% endif %}"
    href="{{ url_for('projects') }}">
     <span class="dot"></span> Projects
+</a>
+
+<a class="nav-link {% if request.endpoint == 'change_password' %}active{% endif %}"
+   href="{{ url_for('change_password') }}">
+    <span class="dot"></span> Change Password
 </a>
 
 {% else %}
