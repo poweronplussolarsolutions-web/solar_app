@@ -166,6 +166,8 @@
 }
 .cl-modal-head h3 { margin:0; font-size:15px; }
 .cl-modal-body { overflow:auto; padding:0 18px 14px; }
+.cl-pend td input[type=number]{width:110px;padding:4px 6px;border:1px solid var(--border);
+border-radius:6px;background:var(--bg);color:var(--text);text-align:right}
 </style>
 
 
@@ -625,7 +627,76 @@
 
 {% endif %}
 
+{% if can_write and pending_conf %}
+<div class="card" style="margin-bottom:16px;border-color:var(--amber-200,#fde68a)">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
+        <div class="card-title" style="margin:0">
+            Commissions awaiting confirmation
+            <span style="font-size:11px;font-weight:400;color:var(--muted);margin-left:6px">
+                {{ pending_conf|length }} work(s) · ₹{{ '{:,.2f}'.format(pending_conf_total) }}
+            </span>
+        </div>
+    </div>
 
+    <form method="POST" action="{{ url_for('confirm_suggested_commissions') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="table-wrap">
+            <table class="cl-table cl-pend">
+                <thead>
+                    <tr>
+                        <th style="width:28px">
+                            <input type="checkbox" id="pcAll" checked onclick="pcToggleAll(this)">
+                        </th>
+                        <th>MNRE</th>
+                        <th>Customer</th>
+                        <th>Coordinator</th>
+                        <th class="num">kW</th>
+                        <th>First payment</th>
+                        <th class="num">Commission (₹)</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for i in pending_conf %}
+                    <tr>
+                        <td><input type="checkbox" class="pc-chk" name="project_ids"
+                                   value="{{ i.project.id }}" checked></td>
+                        <td>
+                            <a href="{{ url_for('project_detail', pid=i.project.id) }}#commission">
+                                {{ i.project.project_code }}
+                            </a>
+                        </td>
+                        <td>{{ i.project.customer.name }}</td>
+                        <td>{{ i.coord }}</td>
+                        <td class="num">{{ '%g' | format(i.kw) }}</td>
+                        <td>{{ i.first_pay | date_fmt }}</td>
+                        <td class="num">
+                            <input type="number" name="amount_{{ i.project.id }}"
+                                   value="{{ i.amount }}" step="0.01" min="1">
+                        </td>
+                        <td>
+                            <button type="submit" name="only" value="{{ i.project.id }}"
+                                    class="btn btn-sm btn-primary">Confirm</button>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div style="display:flex;gap:8px;margin-top:10px;align-items:center">
+            <button type="submit" class="btn btn-primary btn-sm"
+                    onclick="return confirm('Confirm all selected commissions?')">
+                ✓ Confirm selected
+            </button>
+            <span class="cl-hint" style="margin:0">
+                Amounts are suggested from inverter kW (3 kW → ₹10,000, 5 kW → ₹15,000). Edit before confirming if needed.
+            </span>
+        </div>
+    </form>
+</div>
+{% endif %}
 {# KPIS #}
 
 {% set comm_total = rows | selectattr('kind','eq','Commission') | sum(attribute='cr') %}

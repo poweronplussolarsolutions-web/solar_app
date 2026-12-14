@@ -6471,6 +6471,38 @@ def _unpaid_works(coord, end=None, work_code=None):
         })
     out.sort(key=lambda x: int(x['code']) if str(x['code']).isdigit() else 0)
     return out
+def _pending_commission_confirmations(selected=None):
+    """Projects with at least one payment but no commission recorded yet,
+    with the kW-based suggested amount. Respects the coordinator filter."""
+    q = (Project.query
+         .options(joinedload(Project.customer),
+                  joinedload(Project.coordinator),
+                  selectinload(Project.payments))
+         .filter(Project.status != 'Cancelled',
+                 Project.work_category != 'Outside',
+                 Project.payments.any(),
+                 ~Project.commissions.any()))
+    if selected:
+        q = q.filter(_party_clause(Project, selected))
+    else:
+        q = q.filter(db.or_(Project.coordinator_id.isnot(None),
+                            Project.coordinator_name.isnot(None)))
+
+    items = []
+    for p in q.all():
+        amt = _suggested_commission(p)
+        if not amt:                       # kW has no default rate -> add manually
+            continue
+        items.append({
+            'project':   p,
+            'coord':     p.coordinator.full_name if p.coordinator else (p.coordinator_name or '—'),
+            'kw':        p.inverter_capacity_kw,
+            'amount':    amt,
+            'first_pay': min(pay.payment_date for pay in p.payments),
+        })
+    items.sort(key=lambda x: int(x['project'].project_code)
+               if str(x['project'].project_code).isdigit() else 0)
+    return items
 def _commission_ledger_context():
     coordinators = _coordinator_choices()
     sel_key  = _clean(request.args.get('coordinator_id', ''), 140)
@@ -6556,7 +6588,7 @@ def _commission_ledger_context():
         'open_n': len(open_unpaid),
         'open_amt': round(sum(x['pending'] for x in open_unpaid), 2),
     }
-
+    pending_conf = _pending_commission_confirmations(selected)
     return dict(
         rows=rows, totals=totals, summary=summary, work_mode=work_mode,
         coordinators=coordinators, selected=selected, work=work,
@@ -6565,7 +6597,8 @@ def _commission_ledger_context():
         period_label=(f'{calendar.month_name[month]} {year}' if month else 'All time'),
         ob=ob, today=date.today(),
         can_write=current_user.role in COMMISSION_WRITE_ROLES,
-        kpi_detail=kpi_detail,unpaid=unpaid
+        kpi_detail=kpi_detail,unpaid=unpaid,pending_conf=pending_conf,
+        pending_conf_total=round(sum(i['amount'] for i in pending_conf), 2),
     )
 
 @app.route('/admin/commission_ledger')
@@ -6623,6 +6656,51 @@ def new_commission():
     #     log_action(p.id, f'Commission of ₹{amount:,.0f} recorded for {coord.full_name}', new_val=str(amount))
     db.session.commit()
     flash(f'Commission of ₹{amount:,.0f} added for {coord.full_name}.', 'success')
+    return redirect(back)
+@app.route('/admin/commissions/confirm_suggested', methods=['POST'])
+@login_required
+@roles_required('admin', 'director', 'finance')
+@limiter.limit('30 per minute')
+def confirm_suggested_commissions():
+    back = request.referrer or url_for('commission_ledger')
+
+    only = request.form.get('only', type=int)
+    ids = [only] if only else [int(i) for i in request.form.getlist('project_ids') if i.isdigit()]
+    if not ids:
+        flash('Select at least one work to confirm.', 'warning')
+        return redirect(back)
+
+    done = skipped = 0
+    total = 0.0
+    for pid in ids:
+        proj = db.session.get(Project, pid)
+        if (not proj or proj.status == 'Cancelled' or proj.work_category == 'Outside'
+                or proj.commissions or not proj.payments):
+            skipped += 1                       # already has commission, or not eligible
+            continue
+
+        key = f'u:{proj.coordinator_id}' if proj.coordinator_id else f'n:{proj.coordinator_name or ""}'
+        coord = _resolve_party(key)
+        amount = _safe_float(request.form.get(f'amount_{pid}'), _suggested_commission(proj))
+        if not coord or amount <= 0:
+            skipped += 1
+            continue
+
+        comm = CoordinatorCommission(
+            **_party_cols(coord), amount=amount, commission_date=date.today(),
+            basis='PerProject',
+            notes=f'Confirmed from suggested ({proj.inverter_capacity_kw:g} kW) — MNRE {proj.project_code}',
+            created_by=current_user.id)
+        comm.projects = [proj]
+        db.session.add(comm)
+        done += 1
+        total += amount
+
+    db.session.commit()
+    msg = f'{done} commission(s) confirmed (₹{total:,.0f}).'
+    if skipped:
+        msg += f' {skipped} skipped — already has a commission or is not eligible.'
+    flash(msg, 'success' if done else 'warning')
     return redirect(back)
 @app.route('/admin/commissions/<int:cid>/edit', methods=['POST'])
 @login_required
