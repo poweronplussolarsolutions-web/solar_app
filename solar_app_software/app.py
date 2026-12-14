@@ -4382,7 +4382,7 @@ ONSITE_BUCKETS = {
 }
 
 
-@app.route('/onsite/download_excel')
+@app.route('/onsite/download_excel', methods=['GET', 'POST'])
 @login_required
 @roles_required(*ONSITE_EXPORT_ROLES)
 def onsite_download_excel():
@@ -4395,7 +4395,7 @@ def onsite_download_excel():
     act_to   = _parse_iso_date(request.args.get('act_to'))
     act_type = request.args.get('act_type', '') 
     subtype  = request.args.get('subtype', '')
-    codes_raw = request.args.get('codes', '')
+    codes_raw = request.form.get('codes', '')
     code_set  = {c.strip() for c in codes_raw.split(',') if c.strip()} if codes_raw else None
 
     if bucket and bucket not in ONSITE_BUCKETS:

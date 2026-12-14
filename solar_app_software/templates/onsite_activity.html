@@ -354,24 +354,42 @@
   const dlLinks = [...document.querySelectorAll('[data-dl]')];
   dlLinks.forEach(a => a.dataset.base = a.getAttribute('href'));
     // download links carry the type too
-  function syncDownloadLinks() {
+  let currentCodes = null;
+
+function syncDownloadLinks() {
   const active = input.value.trim() || fromEl.value || toEl.value || typeEl.value || subEl.value;
-  let codes = null;
-  if (active) {
-    codes = [...new Set(cards
-      .filter(c => c.style.display !== 'none')
-      .map(c => c.querySelector('.proj-card-code').textContent.trim().split(' ·')[0]))];
-  }
+  currentCodes = active
+    ? [...new Set(cards
+        .filter(c => c.style.display !== 'none')
+        .map(c => c.querySelector('.proj-card-code').textContent.trim().split(' ·')[0]))]
+    : null;
+
   dlLinks.forEach(a => {
     const u = new URL(a.dataset.base, window.location.origin);
     if (fromEl.value) u.searchParams.set('act_from', fromEl.value);
     if (toEl.value)   u.searchParams.set('act_to', toEl.value);
     if (typeEl.value) u.searchParams.set('act_type', typeEl.value);
     if (subEl.value)  u.searchParams.set('subtype', subEl.value);
-    if (codes)        u.searchParams.set('codes', codes.length ? codes.join(',') : '-');
     a.setAttribute('href', u.pathname + u.search);
   });
 }
+dlLinks.forEach(a => a.addEventListener('click', e => {
+  if (currentCodes === null) return;            // no filters: normal GET download
+  e.preventDefault();
+  const f = document.createElement('form');
+  f.method = 'POST';
+  f.action = a.getAttribute('href');
+  const add = (n, v) => {
+    const i = document.createElement('input');
+    i.type = 'hidden'; i.name = n; i.value = v;
+    f.appendChild(i);
+  };
+  add('csrf_token', '{{ csrf_token() }}');
+  add('codes', currentCodes.length ? currentCodes.join(',') : '-');
+  document.body.appendChild(f);
+  f.submit();
+  f.remove();
+}));
   typeEl.addEventListener('change', apply);
 subEl.addEventListener('change', apply);
 
