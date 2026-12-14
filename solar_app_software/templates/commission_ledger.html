@@ -628,73 +628,86 @@ border-radius:6px;background:var(--bg);color:var(--text);text-align:right}
 {% endif %}
 
 {% if can_write and pending_conf %}
-<div class="card" style="margin-bottom:16px;border-color:var(--amber-200,#fde68a)">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
-        <div class="card-title" style="margin:0">
-            Commissions awaiting confirmation
-            <span style="font-size:11px;font-weight:400;color:var(--muted);margin-left:6px">
-                {{ pending_conf|length }} work(s) · ₹{{ '{:,.2f}'.format(pending_conf_total) }}
-            </span>
+<div class="card" style="margin-bottom:16px;border-color:var(--amber-200,#fde68a);
+     display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <div>
+        <div class="card-title" style="margin:0">Commissions awaiting confirmation</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:2px">
+            {{ pending_conf|length }} work(s) · ₹{{ '{:,.2f}'.format(pending_conf_total) }} suggested
         </div>
     </div>
+    <button type="button" class="btn btn-primary btn-sm" onclick="pcOpen()">Review &amp; confirm →</button>
+</div>
 
-    <form method="POST" action="{{ url_for('confirm_suggested_commissions') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div id="pcModal" class="cl-modal-bg" onclick="if(event.target===this)pcClose()">
+    <div class="cl-modal" style="max-width:980px">
+        <form method="POST" action="{{ url_for('confirm_suggested_commissions') }}"
+              style="display:flex;flex-direction:column;min-height:0;flex:1">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-        <div class="table-wrap">
-            <table class="cl-table cl-pend">
-                <thead>
-                    <tr>
-                        <th style="width:28px">
-                            <input type="checkbox" id="pcAll" checked onclick="pcToggleAll(this)">
-                        </th>
-                        <th>MNRE</th>
-                        <th>Customer</th>
-                        <th>Coordinator</th>
-                        <th class="num">kW</th>
-                        <th>First payment</th>
-                        <th class="num">Commission (₹)</th>
-                        <th></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for i in pending_conf %}
-                    <tr>
-                        <td><input type="checkbox" class="pc-chk" name="project_ids"
-                                   value="{{ i.project.id }}" checked></td>
-                        <td>
-                            <a href="{{ url_for('project_detail', pid=i.project.id) }}#commission">
-                                {{ i.project.project_code }}
-                            </a>
-                        </td>
-                        <td>{{ i.project.customer.name }}</td>
-                        <td>{{ i.coord }}</td>
-                        <td class="num">{{ '%g' | format(i.kw) }}</td>
-                        <td>{{ i.first_pay | date_fmt }}</td>
-                        <td class="num">
-                            <input type="number" name="amount_{{ i.project.id }}"
-                                   value="{{ i.amount }}" step="0.01" min="1">
-                        </td>
-                        <td>
-                            <button type="submit" name="only" value="{{ i.project.id }}"
-                                    class="btn btn-sm btn-primary">Confirm</button>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
+            <div class="cl-modal-head">
+                <h3>Commissions awaiting confirmation ({{ pending_conf|length }})</h3>
+                <div style="display:flex;gap:6px;align-items:center">
+                    <span id="pcSelCount" style="font-size:12px;color:var(--muted)"></span>
+                    <button type="submit" class="btn btn-sm btn-primary"
+                            onclick="return confirm('Confirm all selected commissions?')">✓ Confirm selected</button>
+                    <button type="button" class="btn btn-sm" onclick="pcClose()">✕</button>
+                </div>
+            </div>
 
-        <div style="display:flex;gap:8px;margin-top:10px;align-items:center">
-            <button type="submit" class="btn btn-primary btn-sm"
-                    onclick="return confirm('Confirm all selected commissions?')">
-                ✓ Confirm selected
-            </button>
-            <span class="cl-hint" style="margin:0">
-                Amounts are suggested from inverter kW (3 kW → ₹10,000, 5 kW → ₹15,000). Edit before confirming if needed.
-            </span>
-        </div>
-    </form>
+            <div style="padding:10px 18px;border-bottom:1px solid var(--border);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+                <input type="text" id="pcSearch" placeholder="Search MNRE, customer, coordinator…"
+                       oninput="pcFilter()" style="flex:1;min-width:200px;padding:7px 10px;border:1px solid var(--border);
+                       border-radius:6px;background:var(--bg);color:var(--text);font-size:13px">
+                <label style="font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer">
+                    <input type="checkbox" id="pcAll" onclick="pcToggleAll(this)"> Select all (filtered)
+                </label>
+            </div>
+
+            <div class="cl-modal-body">
+                <table class="cl-table cl-pend">
+                    <thead>
+                        <tr>
+                            <th style="width:28px"></th>
+                            <th>MNRE</th><th>Customer</th><th>Coordinator</th>
+                            <th class="num">kW</th><th>First payment</th>
+                            <th class="num">Commission (₹)</th><th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="pcBody">
+                        {% for i in pending_conf %}
+                        <tr data-search="{{ (i.project.project_code ~ ' ' ~ i.project.customer.name ~ ' ' ~ i.coord) | lower }}">
+                            <td><input type="checkbox" class="pc-chk" name="project_ids"
+                                       value="{{ i.project.id }}" onchange="pcCount()"></td>
+                            <td><a href="{{ url_for('project_detail', pid=i.project.id) }}#commission">{{ i.project.project_code }}</a></td>
+                            <td>{{ i.project.customer.name }}</td>
+                            <td>{{ i.coord }}</td>
+                            <td class="num">{{ '%g' | format(i.kw) }}</td>
+                            <td>{{ i.first_pay | date_fmt }}</td>
+                            <td class="num">
+                                <input type="number" name="amount_{{ i.project.id }}" value="{{ i.amount }}"
+                                       step="0.01" min="1">
+                            </td>
+                            <td>
+                                <button type="submit" name="only" value="{{ i.project.id }}"
+                                        class="btn btn-sm btn-primary">Confirm</button>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                <div id="pcEmpty" style="display:none;text-align:center;padding:24px;color:var(--hint)">No matches.</div>
+            </div>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 18px;border-top:1px solid var(--border)">
+                <span id="pcPageInfo" style="font-size:12px;color:var(--muted)"></span>
+                <div style="display:flex;gap:6px">
+                    <button type="button" class="btn btn-sm" id="pcPrev" onclick="pcGo(-1)">← Prev</button>
+                    <button type="button" class="btn btn-sm" id="pcNext" onclick="pcGo(1)">Next →</button>
+                </div>
+            </div>
+        </form>
+    </div>
 </div>
 {% endif %}
 {# KPIS #}
@@ -1257,7 +1270,48 @@ function togglePanel(id) {
     }
 
 }
+var PC = {page: 1, size: 15};
 
+function pcRowsAll() { return Array.prototype.slice.call(document.querySelectorAll('#pcBody tr')); }
+function pcMatched() {
+    var q = (document.getElementById('pcSearch').value || '').toLowerCase().trim();
+    return pcRowsAll().filter(function (r) { return !q || r.dataset.search.indexOf(q) !== -1; });
+}
+function pcRender() {
+    var all = pcRowsAll(), m = pcMatched();
+    var pages = Math.max(1, Math.ceil(m.length / PC.size));
+    if (PC.page > pages) PC.page = pages;
+    var start = (PC.page - 1) * PC.size, show = m.slice(start, start + PC.size);
+    all.forEach(function (r) { r.style.display = show.indexOf(r) !== -1 ? '' : 'none'; });
+    document.getElementById('pcEmpty').style.display = m.length ? 'none' : 'block';
+    document.getElementById('pcPageInfo').textContent =
+        m.length ? ('Showing ' + (start + 1) + '–' + (start + show.length) + ' of ' + m.length +
+                    ' · page ' + PC.page + '/' + pages) : '';
+    document.getElementById('pcPrev').disabled = PC.page <= 1;
+    document.getElementById('pcNext').disabled = PC.page >= pages;
+    pcCount();
+}
+function pcGo(d) { PC.page += d; pcRender(); }
+function pcFilter() { PC.page = 1; pcRender(); }
+function pcCount() {
+    var n = document.querySelectorAll('.pc-chk:checked').length;
+    document.getElementById('pcSelCount').textContent = n + ' selected';
+}
+function pcToggleAll(master) {
+    pcMatched().forEach(function (r) { r.querySelector('.pc-chk').checked = master.checked; });
+    pcCount();
+}
+function pcOpen() {
+    document.getElementById('pcModal').style.display = 'flex';
+    PC.page = 1; pcRender();
+}
+function pcClose() { document.getElementById('pcModal').style.display = 'none'; }
+
+document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') pcClose();
+    // Enter inside an amount box must not trigger the first row's Confirm button
+    if (e.key === 'Enter' && e.target.closest && e.target.closest('#pcBody')) e.preventDefault();
+});
 
 function clTds() {
 
