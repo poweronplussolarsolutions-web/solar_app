@@ -355,14 +355,23 @@
   dlLinks.forEach(a => a.dataset.base = a.getAttribute('href'));
     // download links carry the type too
   function syncDownloadLinks() {
-    dlLinks.forEach(a => {
-      const u = new URL(a.dataset.base, window.location.origin);
-      if (fromEl.value) u.searchParams.set('act_from', fromEl.value);
-      if (toEl.value)   u.searchParams.set('act_to', toEl.value);
-      if (typeEl.value) u.searchParams.set('act_type', typeEl.value);
-      a.setAttribute('href', u.pathname + u.search);
-    });
+  const active = input.value.trim() || fromEl.value || toEl.value || typeEl.value || subEl.value;
+  let codes = null;
+  if (active) {
+    codes = [...new Set(cards
+      .filter(c => c.style.display !== 'none')
+      .map(c => c.querySelector('.proj-card-code').textContent.trim().split(' ·')[0]))];
   }
+  dlLinks.forEach(a => {
+    const u = new URL(a.dataset.base, window.location.origin);
+    if (fromEl.value) u.searchParams.set('act_from', fromEl.value);
+    if (toEl.value)   u.searchParams.set('act_to', toEl.value);
+    if (typeEl.value) u.searchParams.set('act_type', typeEl.value);
+    if (subEl.value)  u.searchParams.set('subtype', subEl.value);
+    if (codes)        u.searchParams.set('codes', codes.length ? codes.join(',') : '-');
+    a.setAttribute('href', u.pathname + u.search);
+  });
+}
   typeEl.addEventListener('change', apply);
 subEl.addEventListener('change', apply);
 
@@ -386,7 +395,7 @@ window.onsiteActivityClear = function () {
     fromEl.addEventListener(ev, () => { monthEl.value = ''; apply(); });
     toEl.addEventListener(ev,   () => { monthEl.value = ''; apply(); });
   });
-  input.addEventListener('input', filter);
+  input.addEventListener('input', apply);
 
 })();
 </script>

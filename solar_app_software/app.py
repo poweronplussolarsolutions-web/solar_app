@@ -4395,12 +4395,14 @@ def onsite_download_excel():
     act_to   = _parse_iso_date(request.args.get('act_to'))
     act_type = request.args.get('act_type', '') 
     subtype  = request.args.get('subtype', '')
+    codes_raw = request.args.get('codes', '')
+    code_set  = {c.strip() for c in codes_raw.split(',') if c.strip()} if codes_raw else None
 
     if bucket and bucket not in ONSITE_BUCKETS:
         flash('Unknown bucket.', 'danger')
         return redirect(back)
-    if bucket or act_from or act_to:
-        scope = 'board'      # same set of works the board shows
+    if bucket or act_from or act_to or code_set is not None:
+        scope = 'board'
 
     q = (Project.query
          .options(joinedload(Project.customer),
@@ -4451,7 +4453,9 @@ def onsite_download_excel():
                        for d, _, k in p.events)
         projects = [p for p in projects if _active(p)]
         label += f' · {act_type or "activity"} {act_from or "…"} to {act_to or "…"}'
-
+    if code_set is not None:
+        projects = [p for p in projects if p.project_code in code_set]
+        label += ' · filtered'
     if not projects:
         flash('No works match this selection.', 'warning')
         return redirect(back)
