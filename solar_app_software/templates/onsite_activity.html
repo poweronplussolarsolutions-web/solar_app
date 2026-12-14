@@ -99,6 +99,12 @@
       <option value="installation">Installation started</option>
       <option value="electrical">Electrical</option>
     </select>
+    <select id="onsiteSubtype"
+        style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;background:var(--bg);color:var(--text)">
+  <option value="">DCR + Non-DCR</option>
+  <option value="DCR">DCR only</option>
+  <option value="Non-DCR">Non-DCR only</option>
+</select>
     <label style="font-size:11px;color:var(--muted)">Month</label>
     <input id="onsiteMonth" type="month"
            style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;background:var(--bg);color:var(--text)">
@@ -155,7 +161,7 @@
     {% if ns.not_ordered or ns.ordered %}
       {% for p in ns.not_ordered %}
       {% set op = p.onsite_progress %}
-      <div class="proj-card" data-events='{{ p.activity | tojson }}'>
+      <div class="proj-card" data-subtype="{{ p.project_subtype or '' }}" data-events='{{ p.activity | tojson }}'>
         <div style="display:flex;justify-content:space-between;align-items:flex-start">
           <div class="proj-card-code">{{ p.project_code }}{% if p.coordinator %} · {{ p.coordinator.full_name }}{% elif p.coordinator_name %} · {{ p.coordinator_name }}{% endif %}</div>
           <span class="tag-pill pill-malabar">Not ordered</span>
@@ -166,7 +172,7 @@
       {% endfor %}
       {% for p in ns.ordered %}
       {% set op = p.onsite_progress %}
-      <div class="proj-card" data-events='{{ p.activity | tojson }}'>
+      <div class="proj-card" data-subtype="{{ p.project_subtype or '' }}" data-events='{{ p.activity | tojson }}'>
         <div style="display:flex;justify-content:space-between;align-items:flex-start">
           <div class="proj-card-code">{{ p.project_code }}{% if p.coordinator %} · {{ p.coordinator.full_name }}{% endif %}</div>
           <span class="tag-pill pill-malabar">Order placed</span>
@@ -192,7 +198,7 @@
     {% if ns.structure %}
       {% for p in ns.structure %}
       {% set op = p.onsite_progress %}
-      <div class="proj-card" data-events='{{ p.activity | tojson }}'>
+      <div class="proj-card" data-subtype="{{ p.project_subtype or '' }}" data-events='{{ p.activity | tojson }}'>
         <div style="display:flex;justify-content:space-between;align-items:flex-start">
           <div class="proj-card-code">{{ p.project_code }}{% if p.coordinator %} · {{ p.coordinator.full_name }}{% endif %}</div>
           <span class="tag-pill pill-struct">
@@ -225,7 +231,7 @@
     {% if ns.installation %}
       {% for p in ns.installation %}
       {% set op = p.onsite_progress %}
-      <div class="proj-card" data-events='{{ p.activity | tojson }}'>
+      <div class="proj-card" data-subtype="{{ p.project_subtype or '' }}" data-events='{{ p.activity | tojson }}'>
         <div style="display:flex;justify-content:space-between;align-items:flex-start">
           <div class="proj-card-code">{{ p.project_code }}{% if p.coordinator %} · {{ p.coordinator.full_name }}{% endif %}</div>
           <span class="tag-pill pill-install">
@@ -257,7 +263,7 @@
 </div>
     {% if ns.done %}
       {% for p in ns.done %}
-      <div class="proj-card" data-events='{{ p.activity | tojson }}'>
+      <div class="proj-card" data-subtype="{{ p.project_subtype or '' }}" data-events='{{ p.activity | tojson }}'>
         <div style="display:flex;justify-content:space-between;align-items:flex-start">
           <div class="proj-card-code">{{ p.project_code }}{% if p.coordinator %} · {{ p.coordinator.full_name }}{% endif %}</div>
           <span class="tag-pill pill-done">Complete</span>
@@ -284,7 +290,8 @@
   const toEl     = document.getElementById('onsiteTo');
   const clearBtn = document.getElementById('onsiteActivitySearchClear');
   const cards    = [...document.querySelectorAll('.proj-card')];
-    const typeEl   = document.getElementById('onsiteType');   
+  const typeEl   = document.getElementById('onsiteType'); 
+  const subEl = document.getElementById('onsiteSubtype');
 
   const fmt = iso => iso.split('-').reverse().join('/');
 
@@ -299,19 +306,20 @@
 
    function filter() {
     const q = input.value.toLowerCase().trim();
-    const f = fromEl.value, t = toEl.value, ty = typeEl.value;
+    const f = fromEl.value, t = toEl.value, ty = typeEl.value, sub = subEl.value;
     const dateOn = !!(f || t);
-    clearBtn.style.display = (q || dateOn || ty) ? 'inline-block' : 'none';
+    clearBtn.style.display = (q || dateOn || ty || sub) ? 'inline-block' : 'none';
 
     cards.forEach(card => {
-      const textOk = !q || card.textContent.toLowerCase().includes(q);
+    const textOk = !q || card.textContent.toLowerCase().includes(q);
+    const subOk  = !sub || card.dataset.subtype === sub;
       let dateOk = true, matched = [];
       if (dateOn || ty) {
         matched = card._ev.filter(([d, l, k]) =>
           (!ty || k === ty) && (!f || d >= f) && (!t || d <= t));
         dateOk = matched.length > 0;
       }
-      card.style.display = (textOk && dateOk) ? 'block' : 'none';
+      card.style.display = (textOk && subOk && dateOk) ? 'block' : 'none';
       if ((dateOn || ty) && dateOk) {
         card._hit.textContent = matched.map(([d, l]) => l + ' ' + fmt(d)).join(' · ');
         card._hit.style.display = 'block';
@@ -334,7 +342,7 @@
           empty.className = 'empty-col';
           col.appendChild(empty);
         }
-        empty.textContent = (q || dateOn || ty) ? 'No matches' : 'No projects';
+        empty.textContent = (q || dateOn || ty || sub) ? 'No matches' : 'No projects';
         empty.style.display = '';
       } else if (empty) {
         empty.style.display = 'none';
@@ -356,12 +364,12 @@
     });
   }
   typeEl.addEventListener('change', apply);
+subEl.addEventListener('change', apply);
 
-  window.onsiteActivityClear = function () {
-    input.value = monthEl.value = fromEl.value = toEl.value = typeEl.value = '';
-    apply();
-  };
-
+window.onsiteActivityClear = function () {
+  input.value = monthEl.value = fromEl.value = toEl.value = typeEl.value = subEl.value = '';
+  apply();
+};
   function apply() { filter(); syncDownloadLinks(); }
 
   monthEl.addEventListener('input', () => {

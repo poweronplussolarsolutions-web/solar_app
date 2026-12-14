@@ -4394,6 +4394,7 @@ def onsite_download_excel():
     act_from = _parse_iso_date(request.args.get('act_from'))
     act_to   = _parse_iso_date(request.args.get('act_to'))
     act_type = request.args.get('act_type', '') 
+    subtype  = request.args.get('subtype', '')
 
     if bucket and bucket not in ONSITE_BUCKETS:
         flash('Unknown bucket.', 'danger')
@@ -4420,6 +4421,9 @@ def onsite_download_excel():
     else:
         q = q.filter(Project.status != 'Cancelled')
         label = 'All Works'
+    if subtype in ('DCR', 'Non-DCR'):
+        q = q.filter(Project.project_subtype == subtype)
+        label += f' · {subtype}'
 
     if month and year and 1 <= month <= 12:
         start = date(year, month, 1)
