@@ -50,6 +50,31 @@
 @media (max-width:640px) {
   .board-grid { grid-template-columns:1fr !important; }
 }
+@keyframes pillPulse {
+  0%   { box-shadow:0 0 0 0 rgba(37,99,235,.6); transform:scale(1); }
+  50%  { transform:scale(1.06); }
+  70%  { box-shadow:0 0 0 8px rgba(37,99,235,0); }
+  100% { box-shadow:0 0 0 0 rgba(37,99,235,0); transform:scale(1); }
+}
+.reg-hint-active .pill-reg,
+.reg-hint-active .pill-urgent,
+.reg-hint-active .pill-overdue,
+.reg-hint-active .pill-noreg { animation:pillPulse 1.8s infinite; }
+
+.onsite-new-banner {
+  display:none;align-items:center;gap:10px;flex-wrap:wrap;
+  background:#eff6ff;border:1px solid #93c5fd;color:#1e3a8a;
+  border-radius:var(--radius);padding:10px 14px;margin-bottom:14px;font-size:13px;
+}
+.reg-hint-active .onsite-new-banner { display:flex; }
+.onsite-new-banner .new-tag {
+  font-size:10px;font-weight:700;background:#2563eb;color:#fff;
+  border-radius:20px;padding:2px 8px;letter-spacing:.06em;
+}
+.onsite-new-banner button {
+  margin-left:auto;font-size:11px;padding:3px 12px;border-radius:20px;
+  border:1px solid #93c5fd;background:#fff;cursor:pointer;
+}
 </style>
 
 {% macro reg_badge(p) %}
@@ -105,6 +130,18 @@
 {% set ns.structure = ns.structure | sort(attribute='days_open') %}
 {% set ns.installation = ns.installation | sort(attribute='days_open') %}
 {% set ns.done = ns.done | sort(attribute='days_open') %}
+
+<div class="onsite-new-banner">
+  <span class="new-tag">NEW</span>
+  <span>
+    Each card now shows a <span class="tag-pill pill-reg">📅 Nd left</span> badge:
+    days left to finish site work after registration. It turns
+    <span class="tag-pill pill-urgent">⏰</span> at 7 days or fewer and
+    <span class="tag-pill pill-overdue">⚠ overdue</span> after the deadline.
+    <span class="tag-pill pill-noreg">Reg. pending</span> means the docs team hasn't entered the date yet.
+  </span>
+  <button type="button" onclick="dismissRegHint()">Got it</button>
+</div>
 
 {# ── Search bar ── #}
 
@@ -577,7 +614,17 @@
 {% endif %}
 
 -->
-
+<script>
+(function () {
+  var KEY = 'onsiteDaysLeftSeen_v1_{{ current_user.id }}';
+  try { if (!localStorage.getItem(KEY)) document.documentElement.classList.add('reg-hint-active'); }
+  catch (e) { document.documentElement.classList.add('reg-hint-active'); }
+  window.dismissRegHint = function () {
+    try { localStorage.setItem(KEY, '1'); } catch (e) {}
+    document.documentElement.classList.remove('reg-hint-active');
+  };
+})();
+</script>
 <script>
 (function () {
 

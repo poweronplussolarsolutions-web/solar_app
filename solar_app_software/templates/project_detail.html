@@ -158,6 +158,55 @@ document.addEventListener('DOMContentLoaded', function () {
   </div>
   {% endif %}
 {% endif %}
+{% set show_reg_hint = proj.work_category != 'Outside'
+     and current_user.role in ['documents','documents_k']
+     and proj.doc_staff_id == current_user.id %}
+{% if show_reg_hint %}
+<style>
+@keyframes regPulse {
+  0%   { box-shadow:0 0 0 0 rgba(37,99,235,.55); }
+  70%  { box-shadow:0 0 0 10px rgba(37,99,235,0); }
+  100% { box-shadow:0 0 0 0 rgba(37,99,235,0); }
+}
+@keyframes regNudge { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-3px)} }
+
+.reg-hint { display:none; }
+.reg-hint-active .reg-hint { display:block; }
+.reg-hint-active .reg-new-row { outline:2px solid #93c5fd; outline-offset:2px;
+                                background:#eff6ff; border-radius:6px; }
+.reg-hint-active .reg-new-btn { animation:regPulse 1.6s infinite; }
+
+.reg-hint-box {
+  margin-top:8px;padding:8px 10px;border-radius:8px;
+  background:#2563eb;color:#fff;font-size:12px;line-height:1.4;
+  position:relative;animation:regNudge 1.8s ease-in-out infinite;
+}
+.reg-hint-box::before {
+  content:"";position:absolute;top:-6px;left:18px;
+  border:6px solid transparent;border-top:none;border-bottom-color:#2563eb;
+}
+.reg-hint-box button {
+  margin-top:6px;font-size:11px;padding:2px 10px;border-radius:20px;
+  border:1px solid rgba(255,255,255,.7);background:transparent;color:#fff;cursor:pointer;
+}
+.reg-new-tag {
+  display:none;font-size:9px;font-weight:700;letter-spacing:.06em;
+  background:#2563eb;color:#fff;border-radius:20px;padding:1px 7px;margin-left:6px;
+}
+.reg-hint-active .reg-new-tag { display:inline-block; }
+</style>
+<script>
+(function () {
+  var KEY = 'regHintSeen_v1_{{ current_user.id }}';
+  try { if (!localStorage.getItem(KEY)) document.documentElement.classList.add('reg-hint-active'); }
+  catch (e) { document.documentElement.classList.add('reg-hint-active'); }
+  window.dismissRegHint = function () {
+    try { localStorage.setItem(KEY, '1'); } catch (e) {}
+    document.documentElement.classList.remove('reg-hint-active');
+  };
+})();
+</script>
+{% endif %}
 {# ── INFO HEADER ── #}
 <div class="two-col">
   <div class="card">
@@ -266,8 +315,11 @@ document.addEventListener('DOMContentLoaded', function () {
       {% if proj.work_category != 'Outside' %}
 {% set can_set_reg = current_user.role in ['admin','office'] or
      (current_user.role in ['documents','documents_k'] and proj.doc_staff_id == current_user.id) %}
-<tr>
-  <td style="color:var(--muted);padding:5px 0">Registration done</td>
+<tr {% if show_reg_hint %}class="reg-new-row"{% endif %}>
+  <td style="color:var(--muted);padding:5px 0">
+    Registration done
+    {% if show_reg_hint %}<span class="reg-new-tag">NEW</span>{% endif %}
+  </td>
   <td>
     {{ proj.registration_date | date_fmt if proj.registration_date else '—' }}
     {% if proj.registration_date %}
@@ -279,8 +331,20 @@ document.addEventListener('DOMContentLoaded', function () {
       </div>
     {% endif %}
     {% if can_set_reg %}
-    <button type="button" class="btn btn-sm" style="padding:2px 8px;font-size:11px"
-            onclick="togglePanel('regDateForm')">{% if proj.registration_date %}✏ Edit{% else %}＋ Add{% endif %}</button>
+    {% set reg_btn_cls = 'btn btn-sm reg-new-btn' if show_reg_hint else 'btn btn-sm' %}
+<button type="button" class="{{ reg_btn_cls }}"
+        style="padding:2px 8px;font-size:11px"
+        onclick="openRegForm()">
+  {% if proj.registration_date %}✏ Edit{% else %}＋ Add{% endif %}
+</button>
+{% if show_reg_hint %}
+<div class="reg-hint reg-hint-box">
+  👆 <strong>New:</strong> enter the registration date here. The onsite team
+  will see a deadline countdown (days left) for this project.
+  <br><button type="button" onclick="dismissRegHint()">Got it</button>
+</div>
+{% endif %}
+<div id="regDateForm" ...>   {# keep your existing form unchanged #}
     <div id="regDateForm" style="display:none;margin-top:6px">
       <form method="POST" action="{{ url_for('set_registration_date', pid=proj.id) }}"
             style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
@@ -451,6 +515,10 @@ document.addEventListener('DOMContentLoaded', function () {
       var el = document.getElementById(id);
       if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none';
     }
+    function openRegForm() {
+  if (typeof window.dismissRegHint === 'function') window.dismissRegHint();
+  togglePanel('regDateForm');
+}
     </script>
     <script>
 function togglePanelAddr(which) {
