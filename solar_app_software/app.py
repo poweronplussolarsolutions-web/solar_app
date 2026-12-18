@@ -122,6 +122,8 @@ def get_doc_completion(project):
     return done_count, len(expected)
 FEASIBILITY_EXPIRY_DAYS = 30
 PAYMENT_DELAY_DAYS = 14
+ONSITE_DEADLINE_DAYS = 45   # site work must finish within this many days of registration
+ONSITE_WARN_DAYS     = 7    # badge turns urgent when this many days or fewer remain
 LOAN_SINGLE_DISBURSEMENT_AMOUNT = 200000  # ₹2,00,000 — banks disburse loans up to
                                             # this amount in a single instalment;
                                             # no second instalment is ever expected
@@ -526,7 +528,39 @@ scheduler.init_app(app)
 def scheduled_refresh_service_statuses():
     with app.app_context():
         refresh_service_statuses()
-
+@scheduler.task('cron', id='onsite_deadline_reminders_job', hour=8, minute=0)
+def scheduled_onsite_deadline_reminders():
+    with app.app_context():
+        today = date.today()
+        projs = (Project.query
+                 .options(joinedload(Project.customer), joinedload(Project.onsite_progress))
+                 .filter(Project.registration_date.isnot(None),
+                         Project.work_category != 'Outside',
+                         Project.status.notin_(['Cancelled', 'OnHold', 'Closed', 'Completed']))
+                 .all())
+        for p in projs:
+            left = p.onsite_days_left
+            if left is None:
+                continue
+            # 7 days, 3 days, due today, then every 7 days while overdue
+            if not (left in (7, 3, 0) or (left < 0 and (-left) % 7 == 0)):
+                continue
+            code = f'{p.project_code} — {p.customer.name}'
+            if left < 0:
+                msg = f'{code}: Site work is {-left} day(s) overdue (due {p.onsite_deadline.strftime("%d %b")}).'
+            elif left == 0:
+                msg = f'{code}: Site work is due TODAY.'
+            else:
+                msg = f'{code}: {left} day(s) left to complete site work (due {p.onsite_deadline.strftime("%d %b")}).'
+            # dedupe, since several workers may each run the job
+            already = Notification.query.filter(
+                Notification.project_id == p.id,
+                Notification.message == msg[:255],
+                Notification.created_at >= datetime.combine(today, datetime.min.time())).first()
+            if already:
+                continue
+            notify_onsite_team(p.id, msg, 'warning')
+        db.session.commit()
 scheduler.start()
 # ── Security headers (injected on every response) ────────────────────────────
 @app.after_request
@@ -816,6 +850,28 @@ class Project(db.Model):
     coordinator_name = db.Column(db.String(120), nullable=True)
     work_category = db.Column(db.Enum('Installation','Outside'), nullable=False, default='Installation')
     closed_at = db.Column(db.DateTime, nullable=True)
+    registration_date = db.Column(db.Date, nullable=True)
+
+    @property
+    def onsite_deadline(self):
+        if not self.registration_date:
+            return None
+        return self.registration_date + timedelta(days=ONSITE_DEADLINE_DAYS)
+
+    @property
+    def onsite_work_done(self):
+        # same definition the onsite board uses for "Completed"
+        op = self.onsite_progress
+        return bool(op and op.installation_status == 'Completed')
+
+    @property
+    def onsite_days_left(self):
+        """None if no registration date or site work already done.
+        Negative = overdue."""
+        dl = self.onsite_deadline
+        if not dl or self.onsite_work_done:
+            return None
+        return (dl - date.today()).days
 
     # ── Admin-only soft delete — distinct from status='Cancelled' ──────────
     is_deleted      = db.Column(db.Boolean, default=False, nullable=False)
@@ -6118,7 +6174,61 @@ def update_transformer_capacity(pid):
     else:
         flash('No change.', 'info')
     return redirect(url_for('project_detail', pid=pid))
+@app.route('/projects/<int:pid>/registration_date', methods=['POST'])
+@login_required
+@roles_required('admin', 'documents', 'documents_k', 'office')
+def set_registration_date(pid):
+    proj = Project.query.get_or_404(pid)
+    back = url_for('project_detail', pid=pid)
 
+    if proj.work_category == 'Outside':
+        flash('Registration date does not apply to Outside-work projects.', 'warning')
+        return redirect(back)
+    if current_user.role in ('documents', 'documents_k') and proj.doc_staff_id != current_user.id:
+        flash('This project is not assigned to you.', 'danger')
+        return redirect(back)
+    if proj.status in ('Cancelled', 'Closed', 'Completed') and current_user.role != 'admin':
+        flash('This project is locked.', 'danger')
+        return redirect(back)
+
+    raw = request.form.get('registration_date', '').strip()
+    old = proj.registration_date
+
+    if not raw:
+        proj.registration_date = None
+        if old:
+            log_action(pid, 'Registration date cleared', old_val=str(old))
+            db.session.commit()
+        flash('Registration date cleared.', 'warning')
+        return redirect(back)
+
+    new = _parse_iso_date(raw)
+    if not new:
+        flash('Enter a valid date.', 'danger')
+        return redirect(back)
+    if new > date.today():
+        flash('Registration date cannot be in the future.', 'danger')
+        return redirect(back)
+    if new == old:
+        flash('No change.', 'info')
+        return redirect(back)
+
+    proj.registration_date = new
+    log_action(pid, f'Registration done date set: {new.strftime("%d %b %Y")}',
+               old_val=str(old) if old else None, new_val=str(new))
+
+    if proj.onsite_work_done is False:
+        due = proj.onsite_deadline
+        notify_onsite_team(
+            pid,
+            f'{proj.project_code} — {proj.customer.name}: Registration done on '
+            f'{new.strftime("%d %b %Y")}. Site work must be completed by '
+            f'{due.strftime("%d %b %Y")} ({ONSITE_DEADLINE_DAYS} days).',
+            'task')
+
+    db.session.commit()
+    flash(f'Registration date saved. Site work due by {proj.onsite_deadline.strftime("%d %b %Y")}.', 'success')
+    return redirect(back)
 # @app.route('/admin/commissions/new', methods=['POST'])
 # @login_required
 # @roles_required('admin', 'director')

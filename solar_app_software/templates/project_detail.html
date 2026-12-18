@@ -263,6 +263,39 @@ document.addEventListener('DOMContentLoaded', function () {
 </td></tr>
       <tr><td style="color:var(--muted);padding:5px 0">Sub C/O</td><td style="font-size:12px">{{ proj.customer.sub_co or '—' }}</td></tr>
       <tr><td style="color:var(--muted);padding:5px 0">Docs staff</td><td>{{ proj.doc_staff.full_name if proj.doc_staff else '—' }}</td></tr>
+      {% if proj.work_category != 'Outside' %}
+{% set can_set_reg = current_user.role in ['admin','office'] or
+     (current_user.role in ['documents','documents_k'] and proj.doc_staff_id == current_user.id) %}
+<tr>
+  <td style="color:var(--muted);padding:5px 0">Registration done</td>
+  <td>
+    {{ proj.registration_date | date_fmt if proj.registration_date else '—' }}
+    {% if proj.registration_date %}
+      {% set dl = proj.onsite_days_left %}
+      <div style="font-size:11px;margin-top:2px;color:{% if dl is not none and dl < 0 %}var(--red-600,#dc2626){% elif dl is not none and dl <= 7 %}var(--amber-600,#d97706){% else %}var(--muted){% endif %}">
+        Site work due {{ proj.onsite_deadline | date_fmt }}
+        {% if proj.onsite_work_done %}· ✓ completed
+        {% elif dl is not none %}· {% if dl < 0 %}{{ -dl }}d overdue{% else %}{{ dl }}d left{% endif %}{% endif %}
+      </div>
+    {% endif %}
+    {% if can_set_reg %}
+    <button type="button" class="btn btn-sm" style="padding:2px 8px;font-size:11px"
+            onclick="togglePanel('regDateForm')">{% if proj.registration_date %}✏ Edit{% else %}＋ Add{% endif %}</button>
+    <div id="regDateForm" style="display:none;margin-top:6px">
+      <form method="POST" action="{{ url_for('set_registration_date', pid=proj.id) }}"
+            style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="date" name="registration_date" max="{{ today.isoformat() }}"
+               value="{{ proj.registration_date.isoformat() if proj.registration_date else '' }}">
+        <button type="submit" class="btn btn-sm btn-primary">Save</button>
+        <button type="button" class="btn btn-sm" onclick="togglePanel('regDateForm')">Cancel</button>
+      </form>
+      <div style="font-size:11px;color:var(--hint);margin-top:3px">Leave blank and save to clear.</div>
+    </div>
+    {% endif %}
+  </td>
+</tr>
+{% endif %}
       <tr><td style="color:var(--muted);padding:5px 0">Notes</td><td>{{ proj.notes if proj.notes else '—' }}</td></tr>
       <tr><td style="color:var(--muted);padding:5px 0">Created</td><td>{{ proj.created_at | date_fmt }}</td></tr>
       <tr><td style="color:var(--muted);padding:5px 0">Days open</td><td style="font-size:12px;color:var(--hint)">
