@@ -344,7 +344,6 @@ document.addEventListener('DOMContentLoaded', function () {
   <br><button type="button" onclick="dismissRegHint()">Got it</button>
 </div>
 {% endif %}
-<div id="regDateForm" ...>   {# keep your existing form unchanged #}
     <div id="regDateForm" style="display:none;margin-top:6px">
       <form method="POST" action="{{ url_for('set_registration_date', pid=proj.id) }}"
             style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
