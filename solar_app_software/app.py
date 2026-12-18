@@ -8590,7 +8590,7 @@ def works_status():
     doc_staff_list = []
     if can_export:
         doc_staff_list = User.query.filter(
-            User.role.in_(['documents', 'documents_k']),
+            User.role.in_(['documents', 'documents_k','office']),
             User.is_active == True
         ).order_by(User.full_name).all()
 
