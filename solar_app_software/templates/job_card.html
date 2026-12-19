@@ -341,7 +341,7 @@
     </div>
 
     {# LEFT: Documents #}
-    <div class="jc-section">
+    <div class="jc-section jc-print-hide">
       <div class="jc-section-title">Document Status</div>
       {% for doc_key, label in [
         ('Feasibility Receipt', 'Feasibility'),
@@ -371,7 +371,7 @@
     </div>
 
     {# RIGHT: KSEB & Onsite #}
-<div class="jc-section">
+<div class="jc-section jc-print-hide">
   <div class="jc-section-title">KSEB &amp; Onsite</div>
   {% for lbl, doc_key in [
     ('Stamp Paper',  'KSEB Stamp Paper'),
@@ -778,7 +778,7 @@ function printJobCard() {
   if (!card) return;
   const w = window.open('', '_blank', 'width=800,height=900');
   w.document.write(`<!DOCTYPE html><html><head>
-    <title>Job Card</title>
+    <title>Job Card {{ proj.project_code if proj else '' }}</title>
     <style>
       * { box-sizing: border-box; margin: 0; padding: 0; }
       @page { size: A4 portrait; margin: 6mm; }
@@ -786,16 +786,32 @@ function printJobCard() {
       body { font-family: Arial, sans-serif; font-size: 11px; color: #000;
              -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       #jc-wrap { width: 198mm; }
-      .jc-download-bar { display: none; }
-      .jc-header-strip { display: flex; justify-content: space-between; align-items: center;
-        background: #000; color: #fff; padding: 6px 12px; font-weight: 700; font-size: 13px; }
-      .jc-serial { font-size: 11px; text-align: right; }
-      .jc-serial span { display: block; }
+
+      /* ── Letterhead ── */
+      .lh-top   { height: 7px; background: #14482c; }
+      .lh-body  { display: flex; align-items: center; gap: 22px; padding: 14px 6px 10px; }
+      .lh-logo  { background: #14482c; color: #fff; padding: 12px 18px; text-align: left;
+                  flex-shrink: 0; }
+      .lh-logo b    { display: block; font-size: 20px; letter-spacing: 2px; }
+      .lh-logo b sup { font-size: 14px; }
+      .lh-logo span { display: block; font-size: 7px; letter-spacing: 3px; margin-top: 2px; }
+      .lh-info  { flex: 1; }
+      .lh-name  { font-size: 14px; font-weight: 800; letter-spacing: .3px; color: #000; }
+      .lh-addr  { font-size: 11px; font-style: italic; color: #333; line-height: 1.6; margin-top: 3px; }
+      .lh-rule  { height: 2px; background: #14482c; margin: 0 6px; }
+      .lh-meta  { display: flex; justify-content: space-between; padding: 6px 8px 8px;
+                  font-size: 12px; font-weight: 700; }
+      .lh-meta small { font-weight: 400; color: #555; font-size: 11px; }
+      .lh-foot  { margin-top: 8px; display: flex; justify-content: flex-end; align-items: center;
+                  gap: 6px; padding: 4px 10px; font-size: 12px; border-top: 3px solid #14482c; }
+
+      /* ── Card ── */
+      .jc-download-bar, .jc-header-strip, .jc-print-hide { display: none !important; }
       .jc-grid { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #000; }
       .jc-section { border-right: 0.5px solid #ccc; }
       .jc-section:nth-child(even) { border-right: none; }
       .jc-full { grid-column: 1 / -1; border-right: none; }
-      .jc-section-title { background: #f0f0f0; border-bottom: 0.5px solid #ccc;
+      .jc-section-title { background: #e8f0ea; border-bottom: 0.5px solid #ccc;
         border-top: 0.5px solid #ccc; padding: 3px 8px;
         font-weight: 700; font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; }
       .jc-row { display: flex; border-bottom: 0.5px solid #e0e0e0; min-height: 22px; }
@@ -812,17 +828,42 @@ function printJobCard() {
       td { padding: 3px 8px; }
       tfoot td { font-weight: 700; font-size: 11px; }
     </style>
-  </head><body><div id="jc-wrap">${card.innerHTML}</div></body></html>`);
+  </head><body><div id="jc-wrap">
+
+    <div class="lh-top"></div>
+    <div class="lh-body">
+     <img src="${location.origin}/static/logo.png" style="height:48px">
+      <div class="lh-info">
+        <div class="lh-name">POWER ON PLUS SOLAR SOLUTIONS PVT.LTD</div>
+        <div class="lh-addr">
+          Pattambi, Mattaya<br>
+          District : Palakkad &nbsp; Pin code: 679303<br>
+          poweronplussolarsolutions@gmail.com
+        </div>
+      </div>
+    </div>
+    <div class="lh-rule"></div>
+    <div class="lh-meta">
+      <span>JOB CARD DETAILS</span>
+      <span>MNRE No: {{ proj.project_code if proj else '' }}
+            &nbsp;·&nbsp; <small>{{ now }}</small></span>
+    </div>
+
+    ${card.innerHTML}
+
+    <div class="lh-foot">📞 +91 6282 124 199</div>
+
+  </div></body></html>`);
   w.document.close();
 
   setTimeout(() => {
-    const wrap = w.document.getElementById('jc-wrap');
-    const pageW = 198 * 3.7795;            // printable width in px (A4 - 2×6mm)
-    const pageH = 285 * 3.7795 - 4;        // printable height in px, small safety gap
+    const wrap  = w.document.getElementById('jc-wrap');
+    const pageW = 198 * 3.7795;
+    const pageH = 285 * 3.7795 - 4;
     const scale = Math.min(1, pageH / wrap.scrollHeight);
     if (scale < 1) {
       wrap.style.zoom  = scale;
-      wrap.style.width = (pageW / scale) + 'px';   // keep content spanning full page width
+      wrap.style.width = (pageW / scale) + 'px';
     }
     w.focus();
     w.print();
