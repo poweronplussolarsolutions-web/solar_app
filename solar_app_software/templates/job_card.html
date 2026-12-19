@@ -788,23 +788,24 @@ function printJobCard() {
       #jc-wrap { width: 198mm; }
 
       /* ── Letterhead ── */
-      .lh-top   { height: 7px; background: #14482c; }
-      .lh-body  { display: flex; align-items: center; gap: 22px; padding: 14px 6px 10px; }
-      .lh-logo  { background: #14482c; color: #fff; padding: 12px 18px; text-align: left;
-                  flex-shrink: 0; }
-      .lh-logo b    { display: block; font-size: 20px; letter-spacing: 2px; }
-      .lh-logo b sup { font-size: 14px; }
-      .lh-logo span { display: block; font-size: 7px; letter-spacing: 3px; margin-top: 2px; }
-      .lh-info  { flex: 1; }
-      .lh-name  { font-size: 14px; font-weight: 800; letter-spacing: .3px; color: #000; }
-      .lh-addr  { font-size: 11px; font-style: italic; color: #333; line-height: 1.6; margin-top: 3px; }
-      .lh-rule  { height: 2px; background: #14482c; margin: 0 6px; }
-      .lh-meta  { display: flex; justify-content: space-between; padding: 6px 8px 8px;
-                  font-size: 12px; font-weight: 700; }
-      .lh-meta medium { font-weight: 400; color: #555; font-size: 11px; }
-      .lh-foot  { margin-top: 8px; display: flex; justify-content: flex-end; align-items: center;
-                  gap: 6px; padding: 4px 10px; font-size: 12px; border-top: 3px solid #14482c; }
-
+.lh-top   { height: 10px;
+            background: linear-gradient(90deg,#0f3a24 0%,#14482c 68%,#c4c4c4 68%,#c4c4c4 72%,#14482c 72%); }
+.lh-body  { display: flex; align-items: center; gap: 20px; padding: 14px 8px 12px; }
+.lh-logo  { height: 68px; display: block; flex-shrink: 0; }
+.lh-info  { flex: 1; border-left: 3px solid #14482c; padding-left: 18px; }
+.lh-name  { font-size: 20px; font-weight: 800; color: #14482c; letter-spacing: .4px; line-height: 1.2; }
+.lh-sub   { font-size: 10px; letter-spacing: 3px; color: #666; text-transform: uppercase; margin-top: 3px; }
+.lh-addr  { font-size: 12px; font-style: italic; color: #333; line-height: 1.6; margin-top: 7px; }
+.lh-meta  { display: flex; justify-content: space-between; align-items: center;
+            background: #14482c; color: #fff; padding: 9px 16px; margin-bottom: 6px; }
+.lh-meta .lh-title { font-size: 13px; font-weight: 700; letter-spacing: 3px; }
+.lh-meta .lh-mnre  { font-size: 24px; font-weight: 800; letter-spacing: .5px; }
+.lh-meta .lh-mnre small { font-size: 12px; font-weight: 600; letter-spacing: 1px;
+                          opacity: .8; margin-right: 6px; }
+.lh-meta .lh-date  { font-size: 17px; font-weight: 600; }
+.lh-foot  { margin-top: 8px; display: flex; justify-content: flex-end; align-items: center;
+            gap: 6px; padding: 5px 10px; font-size: 13px; font-weight: 600;
+            border-top: 3px solid #14482c; }
       /* ── Card ── */
       .jc-download-bar, .jc-header-strip, .jc-print-hide { display: none !important; }
       .jc-grid { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #000; }
@@ -831,25 +832,26 @@ function printJobCard() {
   </head><body><div id="jc-wrap">
 
     <div class="lh-top"></div>
-    <div class="lh-body">
-     <img src="${location.origin}/static/logo.webp" style="height:60px">
-      <div class="lh-info">
-        <div class="lh-name">POWER ON PLUS SOLAR SOLUTIONS PVT.LTD</div>
-        <div class="lh-addr">
-          Pattambi, Mattaya<br>
-          District : Palakkad &nbsp; Pin code: 679303<br>
-        </div>
-      </div>
+<div class="lh-body">
+  <img class="lh-logo" src="${location.origin}/static/logo.webp">
+  <div class="lh-info">
+    <div class="lh-name">POWER ON PLUS SOLAR SOLUTIONS PVT.LTD</div>
+    <div class="lh-sub">Solar Solutions</div>
+    <div class="lh-addr">
+      Pattambi, Mattaya<br>
+      District : Palakkad &nbsp;|&nbsp; Pin code: 679303
     </div>
-    <div class="lh-rule"></div>
-    <div class="lh-meta">
-      <span>MNRE No: {{ proj.project_code if proj else '' }}
-            &nbsp;·&nbsp; <medium>{{ now }}</medium></span>
-    </div>
+  </div>
+</div>
+<div class="lh-meta">
+  <span class="lh-title">JOB CARD</span>
+  <span class="lh-mnre"><small>MNRE No</small>{{ proj.project_code if proj else '' }}</span>
+  <span class="lh-date">{{ now }}</span>
+</div>
 
-    ${card.innerHTML}
+${card.innerHTML}
 
-    <div class="lh-foot">Service Number : +919497006086 </div>
+<div class="lh-foot">Service Number : +919497006086</div>
 
   </div></body></html>`);
   w.document.close();
