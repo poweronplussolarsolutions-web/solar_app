@@ -801,7 +801,7 @@ function printJobCard() {
       .lh-rule  { height: 2px; background: #14482c; margin: 0 6px; }
       .lh-meta  { display: flex; justify-content: space-between; padding: 6px 8px 8px;
                   font-size: 12px; font-weight: 700; }
-      .lh-meta small { font-weight: 400; color: #555; font-size: 11px; }
+      .lh-meta medium { font-weight: 400; color: #555; font-size: 11px; }
       .lh-foot  { margin-top: 8px; display: flex; justify-content: flex-end; align-items: center;
                   gap: 6px; padding: 4px 10px; font-size: 12px; border-top: 3px solid #14482c; }
 
@@ -843,9 +843,8 @@ function printJobCard() {
     </div>
     <div class="lh-rule"></div>
     <div class="lh-meta">
-      <span>JOB CARD DETAILS</span>
       <span>MNRE No: {{ proj.project_code if proj else '' }}
-            &nbsp;·&nbsp; <small>{{ now }}</small></span>
+            &nbsp;·&nbsp; <medium>{{ now }}</medium></span>
     </div>
 
     ${card.innerHTML}
